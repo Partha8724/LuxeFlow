@@ -9,6 +9,7 @@ import Products from './admin/Products';
 import Orders from './admin/Orders';
 import Suppliers from './admin/Suppliers';
 import Support from './admin/Support';
+import Inbox from './admin/Inbox';
 import Status from './admin/Status';
 
 const TABS = [
@@ -16,7 +17,7 @@ const TABS = [
   { id: 'orders', label: 'Orders', icon: ShoppingBag, intro: 'Mark orders as sent and add tracking numbers.' },
   { id: 'products', label: 'Products', icon: Package, intro: 'Add, edit, hide and remove what you sell.' },
   { id: 'suppliers', label: 'Suppliers', icon: Truck, intro: 'Connect CJ Dropshipping and add its products.' },
-  { id: 'support', label: 'Messages', icon: MessageSquare, intro: 'Reply to customers who wrote through the site.' },
+  { id: 'support', label: 'Messages', icon: MessageSquare, intro: 'Chats, contact form messages and your newsletter list.' },
   { id: 'status', label: 'Store status', icon: Activity, intro: 'What the live store has switched on, checked just now.' },
 ] as const;
 
@@ -38,7 +39,7 @@ export default function SellerDashboard() {
     <div className="pt-28 md:pt-32 px-4 md:px-12 pb-24 max-w-[1400px] mx-auto">
       <div className="mb-8">
         <div className="text-xs text-luxury-gold mb-2">Store admin</div>
-        <h1 className="text-3xl md:text-4xl font-display font-light">{current.label}</h1>
+        <h1 className="text-3xl md:text-4xl font-display font-bold tracking-[-0.03em]">{current.label}</h1>
         <p className="text-sm text-gray-500 mt-2">{current.intro}</p>
       </div>
 
@@ -48,7 +49,7 @@ export default function SellerDashboard() {
             key={t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              'flex items-center gap-2 rounded-full px-4 py-2 text-sm whitespace-nowrap transition-colors',
+              'flex items-center gap-2 px-4 py-2 text-sm whitespace-nowrap transition-colors',
               tab === t.id ? 'bg-white text-black' : 'text-gray-400 hover:text-white hover:bg-white/5',
             )}
           >
@@ -61,7 +62,7 @@ export default function SellerDashboard() {
       {tab === 'orders' && <Orders />}
       {tab === 'products' && <Products />}
       {tab === 'suppliers' && <Suppliers />}
-      {tab === 'support' && <Support />}
+      {tab === 'support' && <><Support /><Inbox /></>}
       {tab === 'status' && <Status />}
     </div>
   );

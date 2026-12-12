@@ -79,15 +79,15 @@ export default function ChatWidget() {
             className="mb-6 w-[380px] h-[550px] glass overflow-hidden flex flex-col border-luxury-gold/20 shadow-2xl"
           >
             {/* Header */}
-            <div className="p-6 bg-white text-black flex items-center justify-between">
+            <div className="p-6 bg-luxury-white text-luxury-black flex items-center justify-between">
                <div className="flex items-center gap-4">
                   <div className="w-10 h-10 rounded-full bg-black flex items-center justify-center text-luxury-gold relative">
                     <Sparkles size={18} />
                     <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-white rounded-full" />
                   </div>
                   <div>
-                    <h4 className="text-[10px] uppercase tracking-widest font-bold">Luxe Doow support</h4>
-                    <p className="text-[8px] uppercase tracking-widest text-gray-500">Global Priority Support</p>
+                    <h4 className="text-xs font-bold">Luxe Doow support</h4>
+                    <p className="text-[8px] text-gray-500">Global Priority Support</p>
                   </div>
                </div>
                <button onClick={() => setIsOpen(false)} className="p-2 hover:bg-black/5 rounded-full transition-colors">
@@ -98,7 +98,7 @@ export default function ChatWidget() {
             {/* Invariants Message */}
             <div className="px-6 py-2 bg-luxury-gold/5 border-b border-luxury-gold/10 flex items-center gap-3">
                <ShieldCheck size={12} className="text-luxury-gold" />
-               <span className="text-[8px] uppercase tracking-widest text-luxury-gold/80">Secured via Billion-Dollar Encryption</span>
+               <span className="text-[8px] text-luxury-gold/80">Secured via Billion-Dollar Encryption</span>
             </div>
 
             {/* Messages */}
@@ -109,7 +109,7 @@ export default function ChatWidget() {
               {messages.length === 0 && (
                 <div className="h-full flex flex-col items-center justify-center text-center space-y-4 opacity-40">
                    <MessageSquare size={32} strokeWidth={1} />
-                   <div className="text-[10px] uppercase tracking-widest">Awaiting Direct Link...</div>
+                   <div className="text-xs">Awaiting Direct Link...</div>
                 </div>
               )}
               {messages.map((msg) => (
@@ -128,7 +128,7 @@ export default function ChatWidget() {
                   )}>
                     {msg.text}
                   </div>
-                  <span className="mt-2 text-[8px] uppercase tracking-widest text-gray-600 font-mono">
+                  <span className="mt-2 text-[8px] text-gray-600 font-mono">
                     {msg.senderName} • {msg.timestamp?.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
@@ -152,7 +152,7 @@ export default function ChatWidget() {
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="Enter Procurement Directive..."
-                    className="w-full bg-white/5 border border-white/10 p-4 pr-12 text-[10px] uppercase tracking-widest outline-none focus:border-luxury-gold transition-all"
+                    className="w-full bg-white/5 border border-white/10 p-4 pr-12 text-xs outline-none focus:border-luxury-gold transition-all"
                   />
                   <button 
                     type="submit"
@@ -170,7 +170,7 @@ export default function ChatWidget() {
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={() => setIsOpen(!isOpen)}
-        className="w-16 h-16 rounded-full bg-white text-black shadow-2xl flex items-center justify-center relative group overflow-hidden"
+        className="w-16 h-16 rounded-full bg-luxury-white text-luxury-black shadow-2xl flex items-center justify-center relative group overflow-hidden"
       >
         <div className="absolute inset-0 bg-luxury-gold translate-y-full group-hover:translate-y-0 transition-transform duration-500" />
         <div className="relative z-10">

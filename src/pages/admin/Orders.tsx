@@ -127,7 +127,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
           <div className="text-sm text-white truncate">{a.name || order.buyerEmail || 'Customer'}</div>
           <div className="text-xs text-gray-500 mt-0.5 font-mono truncate">{order.id}{date && ` · ${date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`}</div>
         </div>
-        <span className={cn('hidden sm:inline-block rounded-full border px-3 py-1 text-xs',
+        <span className={cn('hidden sm:inline-block border px-3 py-1 text-xs',
           order.status === 'REFUNDED' || order.status === 'CANCELLED' ? 'border-red-500/30 text-red-300' :
           ['PAID', 'CONFIRMED', 'PROCESSING'].includes(order.status) ? 'border-luxury-gold/40 text-luxury-gold' :
           order.status === 'SHIPPED' || order.status === 'COMPLETED' ? 'border-green-500/30 text-green-400' :
@@ -137,7 +137,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
       </button>
 
       {open && (
-        <div className="mt-4 grid md:grid-cols-2 gap-6 rounded-xl bg-white/[0.02] border border-white/5 p-5">
+        <div className="mt-4 grid md:grid-cols-2 gap-6 bg-white/[0.02] border border-white/5 p-5">
           <div className="space-y-3 text-sm">
             <div className="text-xs text-gray-500">Items</div>
             <ul className="space-y-1.5">
@@ -170,7 +170,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
               <input className={inputClass} placeholder="Tracking number (optional)" value={tracking} onChange={(e) => setTracking(e.target.value)} />
               <input className={inputClass} placeholder="Courier, e.g. Royal Mail (optional)" value={carrier} onChange={(e) => setCarrier(e.target.value)} />
               <label className="flex items-center gap-2 text-sm text-gray-400">
-                <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="accent-[#D4AF37]" />
+                <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="accent-[#B8995A]" />
                 Email the customer about this change
               </label>
               <div className="flex flex-wrap gap-3">
@@ -218,7 +218,7 @@ export default function Orders() {
           </button>
         ))}
         <label className="ml-auto flex items-center gap-2 text-sm text-gray-500">
-          <input type="checkbox" checked={showUnpaid} onChange={(e) => setShowUnpaid(e.target.checked)} className="accent-[#D4AF37]" />
+          <input type="checkbox" checked={showUnpaid} onChange={(e) => setShowUnpaid(e.target.checked)} className="accent-[#B8995A]" />
           Show unpaid checkouts
         </label>
       </div>

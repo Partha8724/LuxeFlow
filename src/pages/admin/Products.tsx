@@ -100,7 +100,7 @@ export default function Products() {
           <ul className="divide-y divide-white/5">
             {shown.map((p) => (
               <li key={p.id} className="flex items-center gap-4 p-4">
-                <div className="w-14 h-14 rounded-lg bg-white/5 overflow-hidden shrink-0">
+                <div className="w-14 h-14 bg-white/5 overflow-hidden shrink-0">
                   {p.images?.[0] && <img src={p.images[0]} alt="" className="w-full h-full object-cover" />}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -112,7 +112,7 @@ export default function Products() {
                     {Array.isArray(p.frames) && p.frames.length >= 8 && ' · 3D turn'}
                   </div>
                 </div>
-                <span className={cn('hidden sm:inline-block rounded-full border px-3 py-1 text-xs', badge(p.status))}>{statusText(p.status)}</span>
+                <span className={cn('hidden sm:inline-block border px-3 py-1 text-xs', badge(p.status))}>{statusText(p.status)}</span>
                 <button onClick={() => setEditing({ id: p.id, form: toForm(p) })} aria-label={`Edit ${p.name}`} className="p-2 text-gray-400 hover:text-white"><Pencil size={16} /></button>
                 <button onClick={() => remove(p)} aria-label={`Delete ${p.name}`} className="p-2 text-gray-600 hover:text-red-400"><Trash2 size={16} /></button>
               </li>

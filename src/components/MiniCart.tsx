@@ -37,7 +37,7 @@ export function MiniCart() {
               aria-label="Shopping bag"
             >
               <div className="flex items-center justify-between px-8 py-7 border-b border-white/[0.06]">
-                <h2 className="text-2xl font-display font-light text-white tracking-tight">Your bag</h2>
+                <h2 className="text-2xl font-display font-bold tracking-[-0.03em] text-white tracking-tight">Your bag</h2>
                 <button onClick={toggleCart} aria-label="Close bag" className="w-10 h-10 rounded-full flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/10 transition-colors">
                   <X size={18} />
                 </button>
@@ -48,14 +48,14 @@ export function MiniCart() {
                   <div className="h-full flex flex-col items-center justify-center text-center space-y-6">
                     <ShoppingBag size={48} strokeWidth={1} className="text-gray-600" />
                     <p className="text-gray-400">Your bag is empty.</p>
-                    <Link to="/shop" onClick={toggleCart} className="px-8 py-3 rounded-full border border-white/15 text-sm hover:bg-white hover:text-black transition-colors">
+                    <Link to="/shop" onClick={toggleCart} className="px-8 py-3 border border-white/15 text-sm hover:bg-white hover:text-black transition-colors">
                       Browse the collection
                     </Link>
                   </div>
                 ) : (
                   cart.map((item) => (
                     <div key={item.key} className="flex gap-5">
-                      <Link to={`/product/${item.product.id}`} onClick={toggleCart} className="w-24 h-28 rounded-xl overflow-hidden bg-white/[0.03] shrink-0">
+                      <Link to={`/product/${item.product.id}`} onClick={toggleCart} className="w-24 h-28 overflow-hidden bg-white/[0.03] shrink-0">
                         {item.product.images[0] && <img src={item.product.images[0]} alt={item.product.name} className="w-full h-full object-cover" />}
                       </Link>
                       <div className="flex-1 flex flex-col justify-between py-1">
@@ -85,7 +85,7 @@ export function MiniCart() {
                     <span className="text-gray-400 text-sm">Subtotal</span>
                     <span className="text-2xl font-display text-white">{formatCurrency(cartTotal, cart[0].product.currency)}</span>
                   </div>
-                  <button onClick={openCheckout} className="w-full rounded-full bg-white text-black py-4 text-sm font-medium hover:bg-luxury-gold hover:text-white transition-colors flex items-center justify-center gap-2 group">
+                  <button onClick={openCheckout} className="w-full rounded-full bg-luxury-white text-luxury-black py-4 text-sm font-medium hover:bg-luxury-gold hover:text-luxury-black transition-colors flex items-center justify-center gap-2 group">
                     Check out <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
                   </button>
                   <p className="text-xs text-gray-500 flex items-center justify-center gap-2"><ShieldCheck size={13} /> Secure payment by PayPal</p>

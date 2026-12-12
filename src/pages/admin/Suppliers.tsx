@@ -111,7 +111,7 @@ function FindProducts() {
         <ul className="divide-y divide-white/5">
           {results.map((r) => (
             <li key={r.pid} className="flex items-center gap-4 py-3">
-              <div className="w-14 h-14 rounded-lg bg-white/5 overflow-hidden shrink-0">
+              <div className="w-14 h-14 bg-white/5 overflow-hidden shrink-0">
                 {r.productImage && <img src={r.productImage} alt="" className="w-full h-full object-cover" />}
               </div>
               <div className="flex-1 min-w-0">

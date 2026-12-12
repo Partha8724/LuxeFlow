@@ -13,6 +13,7 @@ import { cn, formatCurrency, discountPercent } from '../lib/utils';
 import ProductCard from '../components/ProductCard';
 import { TiltCard } from '../components/motion/TiltCard';
 import { TurnScene } from '../components/motion/TurnScene';
+import { ProductPageSkeleton } from '../components/Skeletons';
 
 interface Review {
   id: string;
@@ -81,7 +82,7 @@ function Reviews({ productId }: { productId: string }) {
       </div>
 
       {user ? (
-        <form onSubmit={submit} className="mb-12 rounded-2xl border border-white/10 bg-white/[0.02] p-6 space-y-4">
+        <form onSubmit={submit} className="mb-12 border border-white/10 bg-white/[0.02] p-6 space-y-4">
           <p className="text-sm text-gray-300">{mine ? 'Update your review' : 'Write a review'}</p>
           <div className="flex gap-1">
             {[1, 2, 3, 4, 5].map((i) => (
@@ -96,10 +97,10 @@ function Reviews({ productId }: { productId: string }) {
             rows={3}
             maxLength={1000}
             placeholder="What did you think?"
-            className="w-full rounded-xl bg-white/[0.03] border border-white/10 p-4 text-sm outline-none focus:border-luxury-gold"
+            className="w-full bg-white/[0.03] border border-white/10 p-4 text-sm outline-none focus:border-luxury-gold"
           />
           <div className="flex items-center gap-4">
-            <button disabled={saving || !text.trim()} className="rounded-full bg-white text-black px-6 py-2.5 text-sm font-medium disabled:opacity-40 hover:bg-luxury-gold hover:text-white transition-colors">
+            <button disabled={saving || !text.trim()} className="bg-luxury-white text-luxury-black px-6 py-2.5 text-sm font-medium disabled:opacity-40 hover:bg-luxury-gold hover:text-luxury-black transition-colors">
               {saving ? 'Posting…' : 'Post review'}
             </button>
             {message && <span className="text-sm text-gray-400">{message}</span>}
@@ -179,7 +180,7 @@ export default function ProductDetail() {
     return () => io.disconnect();
   }, [product?.id, loading]);
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center text-gray-500"><Loader2 className="animate-spin" /></div>;
+  if (loading) return <ProductPageSkeleton />;
 
   if (!product) {
     return (
