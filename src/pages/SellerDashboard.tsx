@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '../lib/api';
+import { auth } from '../lib/firebase';
 import { BarChart3, Package, ShoppingBag, MessageSquare, Truck, Activity } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { usePageMeta } from '../hooks/usePageMeta';
@@ -23,6 +25,13 @@ type TabId = (typeof TABS)[number]['id'];
 export default function SellerDashboard() {
   const [tab, setTab] = useState<TabId>('overview');
   usePageMeta('Store admin');
+
+  // Lets this account upload product photos (Storage checks an admin flag on the sign-in token).
+  useEffect(() => {
+    api.post('/admin/claims')
+      .then((res) => (res.data?.refreshToken ? auth.currentUser?.getIdToken(true) : undefined))
+      .catch(() => { /* uploads will explain the problem if it matters */ });
+  }, []);
   const current = TABS.find((t) => t.id === tab)!;
 
   return (

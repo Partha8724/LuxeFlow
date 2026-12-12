@@ -10,6 +10,18 @@ export default defineConfig(({mode}) => {
     define: {
       'process.env.PAYPAL_CLIENT_ID': JSON.stringify(env.PAYPAL_CLIENT_ID || env.VITE_PAYPAL_CLIENT_ID || ''),
     },
+    build: {
+      rollupOptions: {
+        output: {
+          // Big libraries in their own cacheable files.
+          manualChunks: {
+            react: ['react', 'react-dom', 'react-router-dom'],
+            firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+            motion: ['motion/react'],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -23,7 +23,8 @@ export function useProducts({ includeDrafts = false }: { includeDrafts?: boolean
             name: data.name ?? '',
             description: data.description ?? '',
             price: Number(data.price) || 0,
-            currency: data.currency === 'USD' ? 'USD' : 'GBP',
+            mrp: Number(data.mrp) > Number(data.price) ? Number(data.mrp) : undefined,
+            currency: data.currency === 'USD' || data.currency === 'INR' ? data.currency : 'GBP',
             images: Array.isArray(data.images) ? data.images : [],
             category: data.category || 'Other',
             status: data.status === 'draft' ? 'draft' : data.status === 'out_of_stock' || data.stock === 0 ? 'out_of_stock' : 'active',
@@ -31,6 +32,21 @@ export function useProducts({ includeDrafts = false }: { includeDrafts?: boolean
             supplierId: data.supplierId,
             externalId: data.externalId,
             stock: typeof data.stock === 'number' ? data.stock : undefined,
+            variants: Array.isArray(data.variants)
+              ? data.variants
+                  .filter((v: any) => v && typeof v.id === 'string' && typeof v.name === 'string')
+                  .map((v: any) => ({
+                    id: v.id,
+                    name: v.name,
+                    price: Number(v.price) > 0 ? Number(v.price) : undefined,
+                    externalId: v.externalId || undefined,
+                    stock: typeof v.stock === 'number' ? v.stock : undefined,
+                  }))
+              : undefined,
+            tagline: typeof data.tagline === 'string' ? data.tagline : undefined,
+            frames: Array.isArray(data.frames) ? data.frames.filter((u: any) => typeof u === 'string') : undefined,
+            details: Array.isArray(data.details) ? data.details.filter((d: any) => d?.image && d?.title) : undefined,
+            specs: Array.isArray(data.specs) ? data.specs.filter((d: any) => d?.label && d?.value) : undefined,
             createdAt: data.createdAt,
           } as Product;
         });
