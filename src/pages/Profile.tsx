@@ -16,7 +16,7 @@ interface ProfileForm {
 }
 
 const EMPTY: ProfileForm = { name: '', phone: '', street: '', city: '', postcode: '', country: '' };
-const input = 'w-full rounded-xl bg-white/[0.03] border border-white/10 px-4 py-3 text-sm outline-none focus:border-luxury-gold transition-colors';
+const input = 'w-full bg-white/[0.03] border border-white/15 px-4 py-3 text-sm outline-none focus:border-luxury-gold transition-colors';
 
 export default function Profile() {
   const { user, logout, resetPassword } = useAuth();
@@ -91,19 +91,19 @@ export default function Profile() {
     <div className="min-h-screen pt-32 pb-24 px-6">
       <div className="max-w-3xl mx-auto space-y-10">
         <div>
-          <h1 className="text-4xl font-display font-light">Your account</h1>
+          <h1 className="text-4xl font-display font-bold tracking-[-0.03em]">Your account</h1>
           <p className="text-gray-500 mt-2 text-sm">{user.email}</p>
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4">
-          <Link to="/orders" className="rounded-2xl border border-white/10 p-5 flex items-center gap-4 hover:border-white/30 transition-colors">
+          <Link to="/orders" className="border border-white/10 p-5 flex items-center gap-4 hover:border-white/30 transition-colors">
             <Package size={20} className="text-luxury-gold" />
             <div>
               <div className="text-sm">Orders</div>
               <div className="text-xs text-gray-500">See and track what you bought</div>
             </div>
           </Link>
-          <Link to="/saved" className="rounded-2xl border border-white/10 p-5 flex items-center gap-4 hover:border-white/30 transition-colors">
+          <Link to="/saved" className="border border-white/10 p-5 flex items-center gap-4 hover:border-white/30 transition-colors">
             <Heart size={20} className="text-luxury-gold" />
             <div>
               <div className="text-sm">Saved items</div>
@@ -112,7 +112,7 @@ export default function Profile() {
           </Link>
         </div>
 
-        <form onSubmit={save} className="rounded-2xl border border-white/10 p-6 md:p-8 space-y-5">
+        <form onSubmit={save} className="border border-white/10 p-6 md:p-8 space-y-5">
           <h2 className="text-lg font-display flex items-center gap-2"><MapPin size={18} className="text-luxury-gold" /> Delivery details</h2>
           {loading ? (
             <p className="text-sm text-gray-500">Loading...</p>
@@ -128,7 +128,7 @@ export default function Profile() {
                 <input className={input} placeholder="Postcode" value={form.postcode} onChange={(e) => set('postcode', e.target.value)} autoComplete="postal-code" />
                 <input className={input} placeholder="Country" value={form.country} onChange={(e) => set('country', e.target.value)} autoComplete="country-name" />
               </div>
-              <button type="submit" disabled={saving} className="rounded-full bg-white text-black px-6 py-2.5 text-sm font-medium hover:bg-luxury-gold hover:text-white transition-colors disabled:opacity-40 inline-flex items-center gap-2">
+              <button type="submit" disabled={saving} className="bg-luxury-white text-luxury-black px-6 py-2.5 text-sm font-medium hover:bg-luxury-gold hover:text-luxury-black transition-colors disabled:opacity-40 inline-flex items-center gap-2">
                 {saving && <RefreshCcw size={14} className="animate-spin" />} Save details
               </button>
             </>

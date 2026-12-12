@@ -511,6 +511,41 @@ export function createApp() {
 
   // Tells the storefront which services are configured, so it can show an
   // honest message instead of a broken button. No secrets are returned.
+  // Guest order tracking: order number + the email used at checkout.
+  // Returns only what the tracking page shows, never the full address or payment details.
+  const trackHits = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/track', async (req, res) => {
+    const key = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'ip').split(',')[0].trim();
+    const now = Date.now();
+    const hit = trackHits.get(key);
+    if (!hit || hit.resetAt < now) trackHits.set(key, { count: 1, resetAt: now + 10 * 60_000 });
+    else if (++hit.count > 20) return res.status(429).json({ error: 'Too many tries. Please wait a few minutes and try again.' });
+
+    const orderId = typeof req.body?.orderId === 'string' ? req.body.orderId.trim().slice(0, 128) : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 200) : '';
+    const notFound = () => res.status(404).json({ error: 'We could not find an order with that number and email. Check both against your confirmation email.' });
+    if (!orderId || !email || !/^[a-zA-Z0-9_-]+$/.test(orderId)) return notFound();
+    try {
+      const snap = await db.collection('orders').doc(orderId).get();
+      const o = snap.data();
+      // Same answer whether the order is missing or the email is wrong, so numbers cannot be guessed.
+      if (!snap.exists || !o || String(o.buyerEmail || '').toLowerCase() !== email || o.status === 'PENDING') return notFound();
+      res.json({
+        id: snap.id,
+        status: o.status,
+        total: o.total,
+        currency: o.currency,
+        createdAt: o.createdAt?.toMillis ? o.createdAt.toMillis() : null,
+        trackingNumber: o.trackingNumber || null,
+        carrier: o.carrier || null,
+        city: o.shippingAddress?.city || null,
+        items: (o.items || []).map((i: any) => ({ name: i.name, quantity: i.quantity, price: i.price, image: i.image || '' })),
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: 'Tracking is not available right now. Please try again shortly.' });
+    }
+  });
+
   app.get('/api/health', async (_req, res) => {
     const settings = await getPaymentSettings().catch(() => DEFAULT_PAYMENT_SETTINGS);
     res.json({

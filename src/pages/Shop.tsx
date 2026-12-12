@@ -5,6 +5,7 @@ import { cn } from '../lib/utils';
 import { useProducts } from '../hooks/useProducts';
 import ProductCard from '../components/ProductCard';
 import { FeaturedReel } from '../components/motion/FeaturedReel';
+import { ProductGridSkeleton } from '../components/Skeletons';
 import { usePageMeta } from '../hooks/usePageMeta';
 
 type Sort = 'newest' | 'price-asc' | 'price-desc' | 'name';
@@ -125,7 +126,7 @@ export default function Shop() {
       {/* Everything */}
       <section className="px-6 md:px-12 pt-14 pb-32 max-w-[1400px] mx-auto">
         {loading ? (
-          <div className="py-40 flex justify-center text-gray-500"><Loader2 className="animate-spin" /></div>
+          <ProductGridSkeleton />
         ) : error ? (
           <p className="py-40 text-center text-gray-400">{error}</p>
         ) : products.length === 0 ? (

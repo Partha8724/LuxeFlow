@@ -49,12 +49,12 @@ type Method = 'online' | 'cod';
 function Field({ label, value, onChange, className = '', autoComplete }: { label: string; value: string; onChange: (v: string) => void; className?: string; autoComplete?: string }) {
   return (
     <label className={`block ${className}`}>
-      <span className="text-[10px] uppercase tracking-[0.25em] text-gray-500">{label}</span>
+      <span className="text-xs text-gray-500">{label}</span>
       <input
         value={value}
         autoComplete={autoComplete}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-2 w-full bg-white/[0.03] border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-luxury-gold transition-colors"
+        className="mt-2 w-full bg-white/[0.03] border border-white/10 px-4 py-3 text-sm text-white outline-none focus:border-luxury-gold transition-colors"
       />
     </label>
   );
@@ -212,7 +212,7 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
     return (
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="fixed inset-0 z-[300] bg-luxury-black flex flex-col items-center justify-center p-8 text-center">
         <CheckCircle2 size={56} className="text-luxury-gold mb-8" strokeWidth={1.25} />
-        <h2 className="text-4xl md:text-5xl font-display font-light mb-4">Thank you for your order.</h2>
+        <h2 className="text-4xl md:text-5xl font-display font-bold tracking-[-0.03em] mb-4">Thank you for your order.</h2>
         <p className="text-gray-400 text-sm mb-2">
           {completedMethod === 'cod'
             ? 'Your order is confirmed. Please keep the amount ready to pay when it is delivered.'
@@ -220,10 +220,10 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
         </p>
         <p className="text-gray-500 text-xs mb-12 font-mono">Order number {completedOrderId}</p>
         <div className="flex flex-col sm:flex-row gap-4">
-          <Link to={`/track?order=${completedOrderId}`} onClick={onClose} className="px-10 py-4 rounded-full bg-white text-black text-sm font-medium hover:bg-luxury-gold hover:text-white transition-colors">
+          <Link to={`/track?order=${completedOrderId}`} onClick={onClose} className="px-10 py-4 bg-luxury-white text-luxury-black text-sm font-medium hover:bg-luxury-gold hover:text-luxury-black transition-colors">
             Track your order
           </Link>
-          <button onClick={onClose} className="px-10 py-4 rounded-full border border-white/20 text-sm hover:bg-white/10 transition-colors">
+          <button onClick={onClose} className="px-10 py-4 border border-white/20 text-sm hover:bg-white/10 transition-colors">
             Continue shopping
           </button>
         </div>
@@ -239,19 +239,19 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
 
       <div className="max-w-5xl mx-auto px-6 py-20 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-12">
         <div>
-          <h2 className="text-4xl md:text-5xl font-display font-light mb-2">Checkout</h2>
+          <h2 className="text-4xl md:text-5xl font-display font-bold tracking-[-0.03em] mb-2">Checkout</h2>
           <p className="text-gray-500 text-sm mb-10">{rupees ? 'Pay securely by UPI, card or net banking.' : 'Secure payment by PayPal or card.'}</p>
 
           {!user ? (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-10 text-center">
+            <div className="border border-white/10 bg-white/[0.02] p-10 text-center">
               <p className="text-gray-300 mb-6">Please sign in to place your order. Your bag will be saved.</p>
-              <Link to="/auth" onClick={onClose} className="inline-block px-10 py-4 rounded-full bg-white text-black text-sm font-medium hover:bg-luxury-gold hover:text-white transition-colors">
+              <Link to="/auth" onClick={onClose} className="inline-block px-10 py-4 bg-luxury-white text-luxury-black text-sm font-medium hover:bg-luxury-gold hover:text-luxury-black transition-colors">
                 Sign in or create an account
               </Link>
             </div>
           ) : (
             <>
-              <h3 className="text-xs uppercase tracking-[0.3em] text-gray-400 mb-6">Delivery address</h3>
+              <h3 className="text-sm text-gray-400 mb-6">Delivery address</h3>
               <div className="grid grid-cols-2 gap-5 mb-12">
                 <Field label="Full name" value={address.name} onChange={set('name')} className="col-span-2" autoComplete="name" />
                 <Field label="Street address" value={address.street} onChange={set('street')} className="col-span-2" autoComplete="street-address" />
@@ -262,7 +262,7 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
               </div>
 
               {error && (
-                <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-300">
+                <div className="mb-6 flex items-start gap-3 border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-300">
                   <AlertCircle size={18} className="shrink-0 mt-0.5" /> {error}
                 </div>
               )}
@@ -272,14 +272,14 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
               ) : options === null ? (
                 <div className="flex items-center gap-3 text-gray-500 text-sm"><Loader2 className="animate-spin" size={16} /> Preparing secure payment…</div>
               ) : !anyMethod ? (
-                <div className="rounded-xl border border-white/10 bg-white/[0.02] p-6 text-sm text-gray-400">
+                <div className="border border-white/10 bg-white/[0.02] p-6 text-sm text-gray-400">
                   Online payment isn't available right now. Please try again later.
                 </div>
               ) : addressProblem ? (
                 <p className="text-sm text-gray-500">{addressProblem}</p>
               ) : rupees ? (
                 <div className="space-y-4">
-                  <h3 className="text-xs uppercase tracking-[0.3em] text-gray-400">How would you like to pay?</h3>
+                  <h3 className="text-sm text-gray-400">How would you like to pay?</h3>
                   {onlineReady && (
                     <MethodOption
                       selected={method === 'online'}
@@ -304,7 +304,7 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
                   <button
                     onClick={method === 'cod' ? placeCodOrder : payWithRazorpay}
                     disabled={busy}
-                    className="w-full mt-2 flex items-center justify-center gap-2 px-10 py-4 rounded-full bg-white text-black text-sm font-medium hover:bg-luxury-gold hover:text-white transition-colors disabled:opacity-50"
+                    className="w-full mt-2 flex items-center justify-center gap-2 px-10 py-4 bg-luxury-white text-luxury-black text-sm font-medium hover:bg-luxury-gold hover:text-luxury-black transition-colors disabled:opacity-50"
                   >
                     {busy && <Loader2 className="animate-spin" size={16} />}
                     {method === 'cod'
@@ -348,12 +348,12 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        <aside className="rounded-2xl border border-white/10 bg-white/[0.02] p-8 h-fit lg:sticky lg:top-20">
-          <h3 className="text-xs uppercase tracking-[0.3em] text-gray-400 mb-6">Your bag</h3>
+        <aside className="border border-white/10 bg-white/[0.02] p-8 h-fit lg:sticky lg:top-20">
+          <h3 className="text-sm text-gray-400 mb-6">Your bag</h3>
           <ul className="space-y-5 mb-8">
             {cart.map((item) => (
               <li key={item.key} className="flex gap-4 items-center">
-                <div className="w-16 h-16 rounded-xl overflow-hidden bg-white/5 shrink-0">
+                <div className="w-16 h-16 overflow-hidden bg-white/5 shrink-0">
                   {item.product.images[0] && <img src={item.product.images[0]} alt={item.product.name} className="w-full h-full object-cover" />}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -396,7 +396,7 @@ function MethodOption({ selected, onSelect, disabled = false, icon, title, detai
       disabled={disabled}
       aria-pressed={selected}
       className={cn(
-        'w-full flex items-start gap-4 rounded-2xl border p-5 text-left transition-colors',
+        'w-full flex items-start gap-4 border p-5 text-left transition-colors',
         selected && !disabled ? 'border-luxury-gold bg-luxury-gold/5' : 'border-white/10 bg-white/[0.02] hover:border-white/25',
         disabled && 'opacity-50 cursor-not-allowed hover:border-white/10',
       )}

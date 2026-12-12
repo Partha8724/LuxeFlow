@@ -78,7 +78,7 @@ export default function Support() {
             </div>
           ) : (
             conversations.map((c) => (
-              <button key={c.uid} onClick={() => setActive(c.uid)} className={cn('w-full text-left rounded-xl p-4 transition-colors', active === c.uid ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]')}>
+              <button key={c.uid} onClick={() => setActive(c.uid)} className={cn('w-full text-left p-4 transition-colors', active === c.uid ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]')}>
                 <div className="flex justify-between gap-2">
                   <span className="text-sm text-white truncate">{c.name}</span>
                   <span className="text-xs text-gray-600 shrink-0">{c.last?.timestamp?.toDate?.().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
@@ -98,14 +98,14 @@ export default function Support() {
               <div className="flex-1 overflow-y-auto p-6 space-y-4">
                 {selected.messages.map((m) => (
                   <div key={m.id} className={cn('max-w-[75%]', m.senderId === 'SUPPORT' ? 'ml-auto text-right' : '')}>
-                    <div className={cn('inline-block rounded-2xl px-4 py-2.5 text-sm text-left', m.senderId === 'SUPPORT' ? 'bg-luxury-gold text-black' : 'bg-white/[0.06] text-gray-200')}>{m.text}</div>
+                    <div className={cn('inline-block px-4 py-2.5 text-sm text-left', m.senderId === 'SUPPORT' ? 'bg-luxury-gold text-black' : 'bg-white/[0.06] text-gray-200')}>{m.text}</div>
                     <div className="text-[11px] text-gray-600 mt-1">{m.timestamp?.toDate?.().toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</div>
                   </div>
                 ))}
               </div>
               <form onSubmit={send} className="p-4 border-t border-white/5 flex gap-3">
                 <input className={inputClass} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write a reply" maxLength={2000} />
-                <button type="submit" disabled={sending || !reply.trim()} aria-label="Send reply" className="shrink-0 rounded-full w-11 h-11 flex items-center justify-center bg-white text-black hover:bg-luxury-gold disabled:opacity-40">
+                <button type="submit" disabled={sending || !reply.trim()} aria-label="Send reply" className="shrink-0 rounded-full w-11 h-11 flex items-center justify-center bg-luxury-white text-luxury-black hover:bg-luxury-gold disabled:opacity-40">
                   {sending ? <RefreshCcw size={16} className="animate-spin" /> : <Send size={16} />}
                 </button>
               </form>
