@@ -13,7 +13,7 @@ export interface Product {
   currency: 'USD' | 'GBP';
   images: string[];
   category: string;
-  status: 'active' | 'out_of_stock';
+  status: 'active' | 'out_of_stock' | 'draft';
   supplier: 'CJ' | 'Spocket' | 'Direct';
   supplierId?: string;
   externalId?: string;
