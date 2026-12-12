@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import axios from 'axios';
+import crypto from 'crypto';
 // Modular imports work the same whether the server runs as ES modules (Vercel,
 // tsx) or CommonJS (the esbuild bundle). `import * as admin` does not.
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
@@ -51,6 +52,47 @@ function getIntelligenceEngine() {
     intelligenceEngine = new StoreIntelligenceEngine(process.env.GEMINI_API_KEY, db);
   }
   return intelligenceEngine;
+}
+
+// Razorpay takes UPI, cards, net banking and wallets for prices in rupees.
+const RAZORPAY_API = 'https://api.razorpay.com/v1';
+const razorpayConfigured = () => Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+const razorpayLive = () => (process.env.RAZORPAY_KEY_ID || '').startsWith('rzp_live_');
+
+function razorpay() {
+  return axios.create({
+    baseURL: RAZORPAY_API,
+    auth: { username: process.env.RAZORPAY_KEY_ID || '', password: process.env.RAZORPAY_KEY_SECRET || '' },
+    timeout: 15000,
+  });
+}
+
+function hmacHex(secret: string, data: string | Buffer) {
+  return crypto.createHmac('sha256', secret).update(data).digest('hex');
+}
+
+function sameHex(a: string, b: string) {
+  const left = Buffer.from(a || '', 'utf8');
+  const right = Buffer.from(b || '', 'utf8');
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+// Cash on delivery and its limits are set by the admin in the store settings.
+interface PaymentSettings {
+  codEnabled: boolean;
+  codLimit: number;
+  codFee: number;
+}
+const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = { codEnabled: false, codLimit: 5000, codFee: 0 };
+
+async function getPaymentSettings(): Promise<PaymentSettings> {
+  const snap = await db.collection('settings').doc('payments').get();
+  const data = snap.data() || {};
+  return {
+    codEnabled: data.codEnabled === true,
+    codLimit: Number.isFinite(Number(data.codLimit)) && Number(data.codLimit) > 0 ? Number(data.codLimit) : DEFAULT_PAYMENT_SETTINGS.codLimit,
+    codFee: Number.isFinite(Number(data.codFee)) && Number(data.codFee) >= 0 ? Number(data.codFee) : DEFAULT_PAYMENT_SETTINGS.codFee,
+  };
 }
 
 const paypalConfigured = () => Boolean(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET);
@@ -126,6 +168,65 @@ function validShipping(s: any): s is ShippingAddress {
   return s && ['name', 'street', 'city', 'postcode', 'country'].every((k) => typeof s[k] === 'string' && s[k].trim().length > 0);
 }
 
+const isIndia = (country: string) => /^(india|in|bharat)$/i.test(country.trim());
+const validPincode = (pin: string) => /^[1-9][0-9]{5}$/.test(pin.replace(/\s/g, ''));
+const validIndianMobile = (phone?: string) => /^(\+?91|0)?[6-9][0-9]{9}$/.test((phone || '').replace(/[\s-]/g, ''));
+
+interface CartLine {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  image: string;
+  externalId: string | null;
+}
+
+type PricedCart =
+  | { ok: true; lines: CartLine[]; currency: string; total: number }
+  | { ok: false; status: number; error: string };
+
+/**
+ * Reads the price and stock of every item from Firestore. The browser only
+ * sends product ids and quantities, so a customer can't change what they pay.
+ */
+async function priceCart(items: unknown): Promise<PricedCart> {
+  if (!Array.isArray(items) || items.length === 0) return { ok: false, status: 400, error: 'Your bag is empty.' };
+  if (items.length > 50) return { ok: false, status: 400, error: 'Your bag has too many items.' };
+
+  const lines: CartLine[] = [];
+  let currency: string | null = null;
+
+  for (const item of items as { productId: string; quantity: number }[]) {
+    const quantity = Math.floor(Number(item?.quantity));
+    if (!item?.productId || !Number.isFinite(quantity) || quantity < 1 || quantity > 20) {
+      return { ok: false, status: 400, error: 'Invalid quantity in your bag.' };
+    }
+    const snap = await db.collection('products').doc(String(item.productId)).get();
+    const product = snap.data();
+    if (!snap.exists || !product || product.status === 'out_of_stock' || product.status === 'draft') {
+      return { ok: false, status: 409, error: `${product?.name || 'An item'} is no longer available.` };
+    }
+    if (typeof product.stock === 'number' && product.stock < quantity) {
+      return { ok: false, status: 409, error: `Only ${product.stock} of ${product.name} left.` };
+    }
+    if (currency && product.currency !== currency) {
+      return { ok: false, status: 400, error: 'Items in different currencies must be bought separately.' };
+    }
+    currency = product.currency;
+    lines.push({
+      productId: snap.id,
+      name: product.name,
+      price: Number(product.price),
+      quantity,
+      image: product.images?.[0] || '',
+      externalId: product.externalId || null,
+    });
+  }
+
+  const total = Math.round(lines.reduce((sum, l) => sum + l.price * l.quantity, 0) * 100) / 100;
+  return { ok: true, lines, currency: currency as string, total };
+}
+
 
 // ---------------------------------------------------------------------------
 // Order emails. Each email is written to the Firestore "mail" collection in the
@@ -171,12 +272,14 @@ function orderSummaryLines(orderId: string, order: any) {
   return [
     `Order number: ${orderId}`,
     ...items,
-    `Total: ${money(Number(order.total), order.currency)}`,
+    order.codFee ? `Cash on delivery fee: ${money(Number(order.codFee), order.currency)}` : '',
+    `Total: ${money(Number(order.total), order.currency)}${order.paymentProvider === 'cod' ? ' (to pay on delivery)' : ''}`,
     trackUrl ? `Track your order: ${trackUrl}` : '',
   ];
 }
 
 const STATUS_EMAIL: Record<string, { subject: string; intro: string }> = {
+  CONFIRMED: { subject: 'Your order is confirmed', intro: 'Thank you for your order. Please keep the total below ready to pay when it is delivered.' },
   PAID: { subject: 'Thank you for your order', intro: 'We have received your payment and your order is confirmed.' },
   SHIPPED: { subject: 'Your order is on its way', intro: 'Good news: your order has been sent.' },
   COMPLETED: { subject: 'Your order has been delivered', intro: 'Your order is marked as delivered. We hope you enjoy it.' },
@@ -201,25 +304,128 @@ async function emailStoreOwnerNewOrder(orderId: string, order: any) {
   if (!owner) return;
   const a = order.shippingAddress || {};
   await queueEmail(owner, `New order ${orderId} | ${STORE_NAME}`, [
-    'A new order has been paid.',
+    order.paymentProvider === 'cod' ? 'A new cash on delivery order has been placed.' : 'A new order has been paid.',
     ...orderSummaryLines(orderId, order),
     `Customer: ${order.buyerEmail || 'unknown'}`,
     `Deliver to: ${[a.name, a.street, a.city, a.postcode, a.country].filter(Boolean).join(', ')}`,
   ]);
 }
 
+/**
+ * Everything that happens once an order is confirmed: emails, stock, and
+ * sending the order to CJ when every item is linked to a CJ variant.
+ */
+async function afterOrderPlaced(orderId: string, order: any, { sendToSupplier }: { sendToSupplier: boolean }) {
+  const orderRef = db.collection('orders').doc(orderId);
+  await Promise.all([emailOrderStatus(orderId, order, order.status), emailStoreOwnerNewOrder(orderId, order)]);
+
+  // Reduce stock where the product tracks it.
+  await Promise.all((order.items || []).map(async (item: any) => {
+    const ref = db.collection('products').doc(item.productId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const stock = snap.data()?.stock;
+      if (typeof stock === 'number') {
+        const next = Math.max(0, stock - item.quantity);
+        tx.update(ref, { stock: next, ...(next === 0 ? { status: 'out_of_stock' } : {}) });
+      }
+    });
+  })).catch((e) => console.error('Stock update failed', e));
+
+  if (!sendToSupplier) return;
+  const cjToken = await getActiveCJToken();
+  const engine = getIntelligenceEngine();
+  const allLinked = (order.items || []).every((i: any) => i.externalId);
+  if (!cjToken || !allLinked) return;
+
+  const shipping = order.shippingAddress as ShippingAddress;
+  const shippingInfo = { name: shipping.name, address: shipping.street, city: shipping.city, postcode: shipping.postcode, country: shipping.country, phone: shipping.phone || '' };
+  try {
+    if (engine) {
+      const result: any = await engine.handleAutoFulfillment(orderId, order, shippingInfo, cjToken);
+      if (result?.success) {
+        await orderRef.update({ status: 'PROCESSING', supplierOrderId: result.cjOrderId, updatedAt: FieldValue.serverTimestamp() });
+      }
+    } else {
+      const cjRes = await axios.post(`${CJ_API_URL}/order/create`, {
+        orderNumber: orderId,
+        shippingZip: shippingInfo.postcode,
+        shippingName: shippingInfo.name,
+        shippingAddress: shippingInfo.address,
+        shippingCity: shippingInfo.city,
+        shippingPhone: shippingInfo.phone,
+        shippingCountry: shippingInfo.country,
+        products: order.items.map((i: any) => ({ variantId: i.externalId, quantity: i.quantity })),
+      }, { headers: { 'CJ-Access-Token': cjToken } });
+      if (cjRes.data.success) {
+        await orderRef.update({ status: 'PROCESSING', supplierOrderId: cjRes.data.data.orderId, updatedAt: FieldValue.serverTimestamp() });
+      }
+    }
+  } catch (e) {
+    console.error('CJ fulfilment failed; order stays PAID for manual handling', e);
+  }
+}
+
+/**
+ * Moves an order from PENDING to PAID exactly once, even if the browser and a
+ * payment webhook both report the same payment. Returns true if this call did it.
+ */
+async function markOrderPaid(orderId: string, payment: { paymentId: string; paymentMethod?: string }) {
+  const ref = db.collection('orders').doc(orderId);
+  let order: any = null;
+  const changed = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const data = snap.data();
+    if (!snap.exists || !data || data.status !== 'PENDING') return false;
+    tx.update(ref, {
+      status: 'PAID',
+      paymentId: payment.paymentId,
+      ...(payment.paymentMethod ? { paymentMethod: payment.paymentMethod } : {}),
+      paidAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    order = data;
+    return true;
+  });
+  if (changed) await afterOrderPlaced(orderId, { ...order, status: 'PAID' }, { sendToSupplier: true });
+  return changed;
+}
+
+/** Checks a Razorpay payment against our order and captures it if needed. */
+async function confirmRazorpayPayment(orderId: string, paymentId: string) {
+  const orderSnap = await db.collection('orders').doc(orderId).get();
+  const order = orderSnap.data();
+  if (!orderSnap.exists || !order || order.paymentProvider !== 'razorpay') return { ok: false as const, error: 'Order not found.' };
+
+  let payment = (await razorpay().get(`/payments/${encodeURIComponent(paymentId)}`)).data;
+  if (payment.order_id !== orderId || Number(payment.amount) !== Number(order.amountPaise) || payment.currency !== 'INR') {
+    return { ok: false as const, error: 'The payment does not match this order.' };
+  }
+  if (payment.status === 'authorized') {
+    payment = (await razorpay().post(`/payments/${encodeURIComponent(paymentId)}/capture`, { amount: payment.amount, currency: 'INR' })).data;
+  }
+  if (payment.status !== 'captured') return { ok: false as const, error: 'Your payment is not complete yet.' };
+
+  await markOrderPaid(orderId, { paymentId: payment.id, paymentMethod: payment.method });
+  return { ok: true as const };
+}
+
 export function createApp() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  // The raw body is kept so payment webhooks can check their signature.
+  app.use(express.json({ limit: '1mb', verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
 
   // Tells the storefront which services are configured, so it can show an
   // honest message instead of a broken button. No secrets are returned.
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
+    const settings = await getPaymentSettings().catch(() => DEFAULT_PAYMENT_SETTINGS);
     res.json({
       status: 'ok',
       timestamp: new Date().toISOString(),
       services: {
         payments: paypalConfigured(),
+        razorpay: razorpayConfigured(),
+        cod: settings.codEnabled ? { limit: settings.codLimit, fee: settings.codFee } : null,
         paypalMode: process.env.PAYPAL_MODE === 'live' ? 'live' : 'sandbox',
         ai: Boolean(process.env.GEMINI_API_KEY),
         firebaseAdmin: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT) || Boolean(process.env.GOOGLE_CLOUD_PROJECT),
@@ -243,15 +449,40 @@ export function createApp() {
       note: process.env.FIREBASE_SERVICE_ACCOUNT ? 'Connected with your service account.' : 'Connected with default credentials.',
     });
 
+    if (!razorpayConfigured()) {
+      checks.push({ id: 'razorpay', label: 'UPI, cards and net banking (Razorpay)', ok: false, note: 'Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Vercel to take payments in rupees.' });
+    } else {
+      try {
+        await razorpay().get('/orders', { params: { count: 1 } });
+        const live = razorpayLive();
+        checks.push({ id: 'razorpay', label: 'UPI, cards and net banking (Razorpay)', ok: live, note: live ? 'Live: real payments are taken.' : 'Test keys: only test payments work. Use your rzp_live_ keys to take real money.' });
+      } catch {
+        checks.push({ id: 'razorpay', label: 'UPI, cards and net banking (Razorpay)', ok: false, note: 'Razorpay rejected the keys. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.' });
+      }
+    }
+    checks.push({
+      id: 'razorpayWebhook',
+      label: 'Payment backup check (Razorpay webhook)',
+      ok: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET),
+      note: process.env.RAZORPAY_WEBHOOK_SECRET ? 'On: payments are confirmed even if the customer closes the page.' : 'Add a webhook in Razorpay for /api/razorpay/webhook and put its secret in RAZORPAY_WEBHOOK_SECRET.',
+    });
+    const paymentSettings = await getPaymentSettings().catch(() => DEFAULT_PAYMENT_SETTINGS);
+    checks.push({
+      id: 'cod',
+      label: 'Cash on delivery (optional)',
+      ok: paymentSettings.codEnabled,
+      note: paymentSettings.codEnabled ? `On for orders up to ${money(paymentSettings.codLimit, 'INR')}.` : 'Off. Turn it on below if you want to offer it.',
+    });
+
     if (!paypalConfigured()) {
-      checks.push({ id: 'paypal', label: 'PayPal payments', ok: false, note: 'Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in Vercel.' });
+      checks.push({ id: 'paypal', label: 'PayPal payments (for customers abroad)', ok: false, note: 'Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in Vercel to sell in pounds or dollars.' });
     } else {
       try {
         await getPayPalAccessToken();
         const live = process.env.PAYPAL_MODE === 'live';
-        checks.push({ id: 'paypal', label: 'PayPal payments', ok: live, note: live ? 'Live: real payments are taken.' : 'Sandbox: only test payments work. Set PAYPAL_MODE=live to take real money.' });
+        checks.push({ id: 'paypal', label: 'PayPal payments (for customers abroad)', ok: live, note: live ? 'Live: real payments are taken.' : 'Sandbox: only test payments work. Set PAYPAL_MODE=live to take real money.' });
       } catch {
-        checks.push({ id: 'paypal', label: 'PayPal payments', ok: false, note: `PayPal rejected the keys for ${process.env.PAYPAL_MODE === 'live' ? 'live' : 'sandbox'} mode. Check that the keys and PAYPAL_MODE match.` });
+        checks.push({ id: 'paypal', label: 'PayPal payments (for customers abroad)', ok: false, note: `PayPal rejected the keys for ${process.env.PAYPAL_MODE === 'live' ? 'live' : 'sandbox'} mode. Check that the keys and PAYPAL_MODE match.` });
       }
     }
 
@@ -294,60 +525,32 @@ export function createApp() {
   // ---------------------------------------------------------------- CHECKOUT
   // The price of every item is read from Firestore on the server, never from
   // the browser, so a customer can't change what they pay.
+
+  // PayPal: for prices in pounds or dollars.
   app.post('/api/paypal/create-order', requireUser, async (req: AuthedRequest, res) => {
     try {
       if (!paypalConfigured()) return res.status(503).json({ error: 'Payments are not set up yet.' });
-      const { items, shippingAddress } = req.body as { items: { productId: string; quantity: number }[]; shippingAddress: ShippingAddress };
-
-      if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: 'Your bag is empty.' });
+      const { items, shippingAddress } = req.body as { items: unknown; shippingAddress: ShippingAddress };
       if (!validShipping(shippingAddress)) return res.status(400).json({ error: 'Please complete your delivery address.' });
 
-      const lines = [] as { productId: string; name: string; price: number; quantity: number; image: string; externalId: string | null }[];
-      let currency: string | null = null;
+      const cart = await priceCart(items);
+      if ('error' in cart) return res.status(cart.status).json({ error: cart.error });
+      if (cart.currency === 'INR') return res.status(400).json({ error: 'Please pay for rupee prices by UPI, card or net banking.' });
 
-      for (const item of items) {
-        const quantity = Math.floor(Number(item.quantity));
-        if (!item.productId || !Number.isFinite(quantity) || quantity < 1 || quantity > 20) {
-          return res.status(400).json({ error: 'Invalid quantity in your bag.' });
-        }
-        const snap = await db.collection('products').doc(String(item.productId)).get();
-        const product = snap.data();
-        if (!snap.exists || !product || product.status === 'out_of_stock' || product.status === 'draft') {
-          return res.status(409).json({ error: `${product?.name || 'An item'} is no longer available.` });
-        }
-        if (typeof product.stock === 'number' && product.stock < quantity) {
-          return res.status(409).json({ error: `Only ${product.stock} of ${product.name} left.` });
-        }
-        if (currency && product.currency !== currency) {
-          return res.status(400).json({ error: 'Items in different currencies must be bought separately.' });
-        }
-        currency = product.currency;
-        lines.push({
-          productId: snap.id,
-          name: product.name,
-          price: Number(product.price),
-          quantity,
-          image: product.images?.[0] || '',
-          externalId: product.externalId || null,
-        });
-      }
-
-      const total = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
-      const value = total.toFixed(2);
+      const value = cart.total.toFixed(2);
       const accessToken = await getPayPalAccessToken();
-
       const response = await axios.post(`${PAYPAL_API}/v2/checkout/orders`, {
         intent: 'CAPTURE',
         purchase_units: [{
           amount: {
-            currency_code: currency,
+            currency_code: cart.currency,
             value,
-            breakdown: { item_total: { currency_code: currency, value } },
+            breakdown: { item_total: { currency_code: cart.currency, value } },
           },
-          items: lines.map((l) => ({
+          items: cart.lines.map((l) => ({
             name: l.name.slice(0, 127),
             quantity: String(l.quantity),
-            unit_amount: { currency_code: currency, value: l.price.toFixed(2) },
+            unit_amount: { currency_code: cart.currency, value: l.price.toFixed(2) },
           })),
         }],
       }, { headers: { Authorization: `Bearer ${accessToken}` } });
@@ -356,9 +559,10 @@ export function createApp() {
         buyerId: req.user!.uid,
         buyerEmail: req.user!.email || null,
         status: 'PENDING',
-        items: lines,
+        paymentProvider: 'paypal',
+        items: cart.lines,
         total: Number(value),
-        currency,
+        currency: cart.currency,
         shippingAddress,
         createdAt: FieldValue.serverTimestamp(),
       });
@@ -393,64 +597,182 @@ export function createApp() {
         return res.status(402).json({ error: 'Payment could not be completed.' });
       }
 
-      await orderRef.update({
-        status: 'PAID',
-        paymentId: capture?.id || response.data.id,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-
-      const paidOrder = { ...order, status: 'PAID' };
-      await Promise.all([emailOrderStatus(orderID, paidOrder, 'PAID'), emailStoreOwnerNewOrder(orderID, paidOrder)]);
-
-      // Reduce stock where the product tracks it.
-      await Promise.all(order.items.map(async (item: any) => {
-        const ref = db.collection('products').doc(item.productId);
-        await db.runTransaction(async (tx) => {
-          const snap = await tx.get(ref);
-          const stock = snap.data()?.stock;
-          if (typeof stock === 'number') {
-            const next = Math.max(0, stock - item.quantity);
-            tx.update(ref, { stock: next, ...(next === 0 ? { status: 'out_of_stock' } : {}) });
-          }
-        });
-      })).catch((e) => console.error('Stock update failed', e));
-
-      // Send to CJ Dropshipping when every item is linked to a CJ variant and a CJ token exists.
-      const cjToken = await getActiveCJToken();
-      const engine = getIntelligenceEngine();
-      const allLinked = order.items.every((i: any) => i.externalId);
-      if (cjToken && allLinked) {
-        const shipping = order.shippingAddress as ShippingAddress;
-        const shippingInfo = { name: shipping.name, address: shipping.street, city: shipping.city, postcode: shipping.postcode, country: shipping.country, phone: shipping.phone || '' };
-        try {
-          if (engine) {
-            const result: any = await engine.handleAutoFulfillment(String(orderID), order, shippingInfo, cjToken);
-            if (result?.success) {
-              await orderRef.update({ status: 'PROCESSING', supplierOrderId: result.cjOrderId, updatedAt: FieldValue.serverTimestamp() });
-            }
-          } else {
-            const cjRes = await axios.post(`${CJ_API_URL}/order/create`, {
-              orderNumber: orderID,
-              shippingZip: shippingInfo.postcode,
-              shippingName: shippingInfo.name,
-              shippingAddress: shippingInfo.address,
-              shippingCity: shippingInfo.city,
-              shippingPhone: shippingInfo.phone,
-              shippingCountry: shippingInfo.country,
-              products: order.items.map((i: any) => ({ variantId: i.externalId, quantity: i.quantity })),
-            }, { headers: { 'CJ-Access-Token': cjToken } });
-            if (cjRes.data.success) {
-              await orderRef.update({ status: 'PROCESSING', supplierOrderId: cjRes.data.data.orderId, updatedAt: FieldValue.serverTimestamp() });
-            }
-          }
-        } catch (e) {
-          console.error('CJ fulfilment failed; order stays PAID for manual handling', e);
-        }
-      }
-
+      await markOrderPaid(String(orderID), { paymentId: capture?.id || response.data.id, paymentMethod: 'paypal' });
       res.json({ id: orderID, status: 'PAID' });
     } catch (error: any) {
       console.error('capture-order failed', error.response?.data || error);
+      res.status(500).json({ error: errorMessage(error) });
+    }
+  });
+
+  // Razorpay: UPI, cards, net banking and wallets, for prices in rupees.
+  app.post('/api/razorpay/create-order', requireUser, async (req: AuthedRequest, res) => {
+    try {
+      if (!razorpayConfigured()) return res.status(503).json({ error: 'Online payment is not set up yet.' });
+      const { items, shippingAddress } = req.body as { items: unknown; shippingAddress: ShippingAddress };
+      if (!validShipping(shippingAddress)) return res.status(400).json({ error: 'Please complete your delivery address.' });
+
+      const cart = await priceCart(items);
+      if ('error' in cart) return res.status(cart.status).json({ error: cart.error });
+      if (cart.currency !== 'INR') return res.status(400).json({ error: 'UPI and card payments here are for prices in rupees.' });
+
+      const amountPaise = Math.round(cart.total * 100);
+      const response = await razorpay().post('/orders', {
+        amount: amountPaise,
+        currency: 'INR',
+        receipt: `ld_${Date.now()}`,
+        notes: { buyerId: req.user!.uid },
+      });
+
+      await db.collection('orders').doc(response.data.id).set({
+        buyerId: req.user!.uid,
+        buyerEmail: req.user!.email || null,
+        status: 'PENDING',
+        paymentProvider: 'razorpay',
+        items: cart.lines,
+        total: cart.total,
+        amountPaise,
+        currency: 'INR',
+        shippingAddress,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      res.json({
+        orderId: response.data.id,
+        amount: amountPaise,
+        currency: 'INR',
+        keyId: process.env.RAZORPAY_KEY_ID,
+        storeName: STORE_NAME,
+      });
+    } catch (error: any) {
+      console.error('razorpay create-order failed', error.response?.data || error);
+      res.status(500).json({ error: error?.response?.data?.error?.description || errorMessage(error) });
+    }
+  });
+
+  // Called by the browser right after the Razorpay window reports success.
+  app.post('/api/razorpay/verify', requireUser, async (req: AuthedRequest, res) => {
+    try {
+      const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body || {};
+      if (![orderId, paymentId, signature].every((v) => typeof v === 'string' && v.length > 0 && v.length < 200)) {
+        return res.status(400).json({ error: 'Payment details are missing.' });
+      }
+      const snap = await db.collection('orders').doc(orderId).get();
+      const order = snap.data();
+      if (!snap.exists || !order || order.buyerId !== req.user!.uid) return res.status(404).json({ error: 'Order not found.' });
+      if (order.status !== 'PENDING') return res.json({ id: orderId, status: order.status });
+
+      const expected = hmacHex(process.env.RAZORPAY_KEY_SECRET || '', `${orderId}|${paymentId}`);
+      if (!sameHex(expected, signature)) return res.status(400).json({ error: 'We could not confirm this payment.' });
+
+      const result = await confirmRazorpayPayment(orderId, paymentId);
+      if (!result.ok) return res.status(402).json({ error: result.error });
+      res.json({ id: orderId, status: 'PAID' });
+    } catch (error: any) {
+      console.error('razorpay verify failed', error.response?.data || error);
+      res.status(500).json({ error: error?.response?.data?.error?.description || errorMessage(error) });
+    }
+  });
+
+  // Razorpay calls this when a payment is captured, so an order is confirmed
+  // even if the customer closed the page before the browser could report it.
+  app.post('/api/razorpay/webhook', async (req: any, res) => {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!secret) return res.status(503).json({ error: 'Webhook not set up.' });
+    const signature = String(req.headers['x-razorpay-signature'] || '');
+    if (!req.rawBody || !signature || !sameHex(hmacHex(secret, req.rawBody), signature)) {
+      return res.status(400).json({ error: 'Invalid signature.' });
+    }
+    try {
+      const event = req.body?.event;
+      const payment = req.body?.payload?.payment?.entity;
+      if ((event === 'payment.captured' || event === 'order.paid') && payment?.order_id && payment?.id) {
+        await confirmRazorpayPayment(String(payment.order_id), String(payment.id));
+      }
+      res.json({ received: true });
+    } catch (error: any) {
+      console.error('razorpay webhook failed', error.response?.data || error);
+      // A non-2xx answer makes Razorpay try again later.
+      res.status(500).json({ error: 'Could not process the event.' });
+    }
+  });
+
+  // Cash on delivery: rupee orders to an Indian address, within the limit the
+  // admin sets. Nothing is charged online; the courier collects the money.
+  app.post('/api/orders/cod', requireUser, async (req: AuthedRequest, res) => {
+    try {
+      const settings = await getPaymentSettings();
+      if (!settings.codEnabled) return res.status(403).json({ error: 'Cash on delivery is not available right now.' });
+
+      const { items, shippingAddress } = req.body as { items: unknown; shippingAddress: ShippingAddress };
+      if (!validShipping(shippingAddress)) return res.status(400).json({ error: 'Please complete your delivery address.' });
+      if (!isIndia(shippingAddress.country)) return res.status(400).json({ error: 'Cash on delivery is only for addresses in India.' });
+      if (!validPincode(shippingAddress.postcode)) return res.status(400).json({ error: 'Please enter a valid 6-digit PIN code.' });
+      if (!validIndianMobile(shippingAddress.phone)) return res.status(400).json({ error: 'Please enter a 10-digit mobile number so the courier can reach you.' });
+
+      const cart = await priceCart(items);
+      if ('error' in cart) return res.status(cart.status).json({ error: cart.error });
+      if (cart.currency !== 'INR') return res.status(400).json({ error: 'Cash on delivery is only for prices in rupees.' });
+
+      const total = Math.round((cart.total + settings.codFee) * 100) / 100;
+      if (total > settings.codLimit) {
+        return res.status(400).json({ error: `Cash on delivery is available on orders up to ${money(settings.codLimit, 'INR')}. Please pay online for this order.` });
+      }
+
+      // Limit unpaid orders per customer to keep fake orders down.
+      const mine = await db.collection('orders').where('buyerId', '==', req.user!.uid).limit(100).get();
+      const openCod = mine.docs.filter((d) => {
+        const o = d.data();
+        return o.paymentProvider === 'cod' && ['CONFIRMED', 'PROCESSING', 'SHIPPED'].includes(o.status);
+      }).length;
+      if (openCod >= 2) {
+        return res.status(409).json({ error: 'You already have 2 cash on delivery orders on the way. Please pay online for this one.' });
+      }
+
+      const ref = db.collection('orders').doc();
+      const order = {
+        buyerId: req.user!.uid,
+        buyerEmail: req.user!.email || null,
+        status: 'CONFIRMED',
+        paymentProvider: 'cod',
+        paymentStatus: 'due',
+        items: cart.lines,
+        subtotal: cart.total,
+        codFee: settings.codFee,
+        total,
+        currency: 'INR',
+        shippingAddress,
+        createdAt: FieldValue.serverTimestamp(),
+      };
+      await ref.set(order);
+      // COD orders are not sent to CJ automatically: check them first.
+      await afterOrderPlaced(ref.id, order, { sendToSupplier: false });
+      res.json({ id: ref.id, status: 'CONFIRMED' });
+    } catch (error: any) {
+      console.error('cod order failed', error);
+      res.status(500).json({ error: errorMessage(error) });
+    }
+  });
+
+  // ------------------------------------------------------- ADMIN: SETTINGS
+  app.get('/api/admin/settings/payments', requireAdmin, async (_req, res) => {
+    try {
+      res.json(await getPaymentSettings());
+    } catch (error: any) {
+      res.status(500).json({ error: errorMessage(error) });
+    }
+  });
+
+  app.post('/api/admin/settings/payments', requireAdmin, async (req, res) => {
+    try {
+      const codEnabled = req.body?.codEnabled === true;
+      const codLimit = Math.round(Number(req.body?.codLimit));
+      const codFee = Math.round(Number(req.body?.codFee));
+      if (!Number.isFinite(codLimit) || codLimit < 100 || codLimit > 200000) return res.status(400).json({ error: 'Set a cash on delivery limit between ₹100 and ₹2,00,000.' });
+      if (!Number.isFinite(codFee) || codFee < 0 || codFee > 1000) return res.status(400).json({ error: 'The cash on delivery fee must be between ₹0 and ₹1,000.' });
+      await db.collection('settings').doc('payments').set({ codEnabled, codLimit, codFee, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      res.json({ codEnabled, codLimit, codFee });
+    } catch (error: any) {
       res.status(500).json({ error: errorMessage(error) });
     }
   });
@@ -511,6 +833,7 @@ export function createApp() {
       if (order.status === 'PENDING') return res.status(409).json({ error: 'This order was never paid.' });
 
       const update: Record<string, any> = { status, updatedAt: FieldValue.serverTimestamp() };
+      if (status === 'COMPLETED' && order.paymentProvider === 'cod') update.paymentStatus = 'collected';
       if (trackingNumber) update.trackingNumber = trackingNumber;
       if (carrier) update.carrier = carrier;
       await ref.update(update);

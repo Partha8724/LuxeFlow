@@ -10,7 +10,8 @@ export interface ProductForm {
   name: string;
   description: string;
   price: string;
-  currency: 'GBP' | 'USD';
+  mrp: string;
+  currency: 'GBP' | 'USD' | 'INR';
   category: string;
   images: string;
   stock: string;
@@ -24,7 +25,8 @@ export const EMPTY_FORM: ProductForm = {
   name: '',
   description: '',
   price: '',
-  currency: 'GBP',
+  mrp: '',
+  currency: 'INR',
   category: '',
   images: '',
   stock: '',
@@ -39,7 +41,8 @@ function toForm(p: any): ProductForm {
     name: p.name || '',
     description: p.description || '',
     price: p.price != null ? String(p.price) : '',
-    currency: p.currency === 'USD' ? 'USD' : 'GBP',
+    mrp: p.mrp != null ? String(p.mrp) : '',
+    currency: p.currency === 'USD' || p.currency === 'INR' ? p.currency : 'GBP',
     category: p.category || '',
     images: (p.images || []).join('\n'),
     stock: typeof p.stock === 'number' ? String(p.stock) : '',
@@ -54,6 +57,7 @@ function validate(f: ProductForm): string | null {
   if (!f.name.trim()) return 'Give the product a name.';
   const price = Number(f.price);
   if (!Number.isFinite(price) || price <= 0) return 'Enter a price above 0.';
+  if (f.mrp.trim() && (!Number.isFinite(Number(f.mrp)) || Number(f.mrp) < price)) return 'The MRP must be a number at least as high as the price, or empty.';
   if (f.stock.trim() && (!Number.isInteger(Number(f.stock)) || Number(f.stock) < 0)) return 'Stock must be a whole number, or empty if you do not track it.';
   const images = f.images.split('\n').map((s) => s.trim()).filter(Boolean);
   if (images.some((u) => !/^https:\/\//.test(u))) return 'Each image must be a full web address starting with https://';
@@ -68,6 +72,7 @@ function toData(f: ProductForm) {
     name: f.name.trim().slice(0, 200),
     description: f.description.trim().slice(0, 5000),
     price: Math.round(Number(f.price) * 100) / 100,
+    mrp: f.mrp.trim() && Number(f.mrp) > Number(f.price) ? Math.round(Number(f.mrp) * 100) / 100 : null,
     currency: f.currency,
     category: f.category.trim() || 'Other',
     images: f.images.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 10),
@@ -113,7 +118,7 @@ export function ProductEditor({ productId, initial, onClose }: { productId: stri
     setWriting(true);
     setError('');
     try {
-      const res = await api.post('/ai/generate-description', { productName: form.name, targetMarket: form.currency === 'USD' ? 'USA' : 'UK' });
+      const res = await api.post('/ai/generate-description', { productName: form.name, targetMarket: form.currency === 'USD' ? 'USA' : form.currency === 'INR' ? 'India' : 'UK' });
       set('description', res.data.description || '');
     } catch (e) {
       setError(apiError(e, 'The description could not be written.'));
@@ -147,14 +152,19 @@ export function ProductEditor({ productId, initial, onClose }: { productId: stri
           <textarea className={cn(inputClass, 'min-h-32')} value={form.description} onChange={(e) => set('description', e.target.value)} maxLength={5000} />
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           <div>
             <label className={label}>Price</label>
             <input className={inputClass} inputMode="decimal" value={form.price} onChange={(e) => set('price', e.target.value)} placeholder="0.00" />
           </div>
           <div>
+            <label className={label}>MRP (optional)</label>
+            <input className={inputClass} inputMode="decimal" value={form.mrp} onChange={(e) => set('mrp', e.target.value)} placeholder="Before discount" />
+          </div>
+          <div>
             <label className={label}>Currency</label>
             <select className={inputClass} value={form.currency} onChange={(e) => set('currency', e.target.value as ProductForm['currency'])}>
+              <option value="INR">INR (₹)</option>
               <option value="GBP">GBP (£)</option>
               <option value="USD">USD ($)</option>
             </select>

@@ -12,9 +12,23 @@ const NEXT_STATUSES = [
   { value: 'CANCELLED', label: 'Cancelled' },
 ];
 
+const METHOD_NAME: Record<string, string> = { upi: 'UPI', card: 'card', netbanking: 'net banking', wallet: 'wallet', emi: 'EMI', paylater: 'pay later', paypal: 'PayPal' };
+
+function paymentText(order: any) {
+  if (order.paymentProvider === 'cod') {
+    return order.paymentStatus === 'collected'
+      ? `Cash on delivery, ${money(Number(order.total), order.currency)} collected`
+      : `Cash on delivery: courier collects ${money(Number(order.total), order.currency)}`;
+  }
+  if (order.status === 'PENDING') return 'Not paid (checkout not finished)';
+  const method = METHOD_NAME[order.paymentMethod] || order.paymentMethod;
+  if (order.paymentProvider === 'razorpay') return `Paid online${method ? ` by ${method}` : ''} through Razorpay`;
+  return 'Paid by PayPal';
+}
+
 function OrderRow({ order }: { order: any; key?: string }) {
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState(order.status === 'PAID' ? 'PROCESSING' : order.status);
+  const [status, setStatus] = useState(order.status === 'PAID' || order.status === 'CONFIRMED' ? 'PROCESSING' : order.status);
   const [tracking, setTracking] = useState(order.trackingNumber || '');
   const [carrier, setCarrier] = useState(order.carrier || '');
   const [notify, setNotify] = useState(true);
@@ -22,7 +36,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
   const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
 
   const save = async () => {
-    if (status === 'CANCELLED' && !window.confirm('Cancel this order? Refund the customer in PayPal separately; this only changes the order status.')) return;
+    if (status === 'CANCELLED' && !window.confirm(order.paymentProvider === 'cod' ? 'Cancel this cash on delivery order?' : 'Cancel this order? Refund the customer in Razorpay or PayPal separately; this only changes the order status.')) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -60,7 +74,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
           <div className="text-xs text-gray-500 mt-0.5 font-mono truncate">{order.id}{date && ` · ${date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`}</div>
         </div>
         <span className={cn('hidden sm:inline-block rounded-full border px-3 py-1 text-xs',
-          order.status === 'PAID' || order.status === 'PROCESSING' ? 'border-luxury-gold/40 text-luxury-gold' :
+          ['PAID', 'CONFIRMED', 'PROCESSING'].includes(order.status) ? 'border-luxury-gold/40 text-luxury-gold' :
           order.status === 'SHIPPED' || order.status === 'COMPLETED' ? 'border-green-500/30 text-green-400' :
           'border-white/15 text-gray-500')}>{statusLabel(order.status)}</span>
         <span className="text-sm text-white w-24 text-right">{money(Number(order.total), order.currency)}</span>
@@ -79,6 +93,9 @@ function OrderRow({ order }: { order: any; key?: string }) {
                 </li>
               ))}
             </ul>
+            {order.codFee > 0 && <p className="flex justify-between text-gray-500"><span>Cash on delivery fee</span><span>{money(order.codFee, order.currency)}</span></p>}
+            <div className="text-xs text-gray-500 pt-2">Payment</div>
+            <p className="text-gray-300">{paymentText(order)}</p>
             <div className="text-xs text-gray-500 pt-2">Deliver to</div>
             <p className="text-gray-300 leading-relaxed">
               {[a.name, a.street, a.city, a.postcode, a.country].filter(Boolean).join(', ')}
@@ -86,7 +103,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
             </p>
             <div className="text-xs text-gray-500 pt-2">Customer email</div>
             <p className="text-gray-300">{order.buyerEmail || 'Not given'}</p>
-            {order.paymentId && <p className="text-xs text-gray-600 font-mono">PayPal payment {order.paymentId}</p>}
+            {order.paymentId && <p className="text-xs text-gray-600 font-mono">{order.paymentProvider === 'razorpay' ? 'Razorpay' : 'PayPal'} payment {order.paymentId}</p>}
           </div>
 
           {canUpdate ? (
@@ -129,7 +146,7 @@ export default function Orders() {
 
   const shown = orders
     .filter((o) => showUnpaid || o.status !== 'PENDING')
-    .filter((o) => filter === 'all' || o.status === 'PAID' || o.status === 'PROCESSING');
+    .filter((o) => filter === 'all' || ['PAID', 'CONFIRMED', 'PROCESSING'].includes(o.status));
 
   if (error) return <Notice tone="error">{error}</Notice>;
 

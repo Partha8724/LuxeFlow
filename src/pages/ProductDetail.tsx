@@ -9,7 +9,7 @@ import { usePageMeta } from '../hooks/usePageMeta';
 import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
 import { useAuth } from '../contexts/AuthContext';
-import { cn, formatCurrency } from '../lib/utils';
+import { cn, formatCurrency, discountPercent } from '../lib/utils';
 import ProductCard from '../components/ProductCard';
 
 interface Review {
@@ -180,7 +180,17 @@ export default function ProductDetail() {
         <div className="lg:pt-6">
           <p className="text-xs uppercase tracking-[0.3em] text-luxury-gold mb-4">{product.category}</p>
           <h1 className="text-4xl md:text-6xl font-display font-light tracking-tight mb-6">{product.name}</h1>
-          <p className="text-2xl text-white mb-8">{formatCurrency(product.price, product.currency)}</p>
+          <div className="mb-8">
+            <p className="text-2xl text-white">
+              {formatCurrency(product.price, product.currency)}
+              {discountPercent(product.price, product.mrp) > 0 && (
+                <span className="ml-3 text-base text-gray-500">
+                  MRP <s>{formatCurrency(product.mrp!, product.currency)}</s> <span className="text-luxury-gold">{discountPercent(product.price, product.mrp)}% off</span>
+                </span>
+              )}
+            </p>
+            {product.currency === 'INR' && <p className="text-xs text-gray-500 mt-1">Inclusive of all taxes</p>}
+          </div>
           <p className="text-gray-400 leading-relaxed mb-10 whitespace-pre-line">{product.description}</p>
 
           {typeof product.stock === 'number' && product.stock > 0 && product.stock <= 5 && (

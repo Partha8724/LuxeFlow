@@ -10,7 +10,9 @@ export interface Product {
   name: string;
   description: string;
   price: number;
-  currency: 'USD' | 'GBP';
+  /** Original price (MRP), shown struck through when higher than price. */
+  mrp?: number;
+  currency: 'USD' | 'GBP' | 'INR';
   images: string[];
   category: string;
   status: 'active' | 'out_of_stock' | 'draft';

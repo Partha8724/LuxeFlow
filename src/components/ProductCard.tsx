@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Heart, Plus } from 'lucide-react';
 import { Product } from '../types';
-import { cn, formatCurrency } from '../lib/utils';
+import { cn, formatCurrency, discountPercent } from '../lib/utils';
 import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
 
@@ -60,7 +60,14 @@ export default function ProductCard({ product, index = 0 }: { product: Product; 
       <Link to={`/product/${product.id}`} className="block mt-5 space-y-1">
         <div className="flex justify-between items-baseline gap-4">
           <h3 className="text-lg font-display font-light group-hover:text-luxury-gold transition-colors">{product.name}</h3>
-          <span className="text-sm text-white/80 whitespace-nowrap">{formatCurrency(product.price, product.currency)}</span>
+          <span className="text-sm text-white/80 whitespace-nowrap text-right">
+            {formatCurrency(product.price, product.currency)}
+            {discountPercent(product.price, product.mrp) > 0 && (
+              <span className="block text-xs text-gray-500">
+                <s>{formatCurrency(product.mrp!, product.currency)}</s> <span className="text-luxury-gold">{discountPercent(product.price, product.mrp)}% off</span>
+              </span>
+            )}
+          </span>
         </div>
         <p className="text-sm text-gray-500 line-clamp-1">{product.description}</p>
       </Link>
