@@ -141,7 +141,9 @@ export default function ProductDetail() {
   );
 
   usePageMeta(product?.name ?? 'Product', product?.description?.slice(0, 155));
-  useEffect(() => setActiveImage(0), [id]);
+  useEffect(() => {
+    setActiveImage(0);
+  }, [id]);
 
   if (loading) return <div className="min-h-screen flex items-center justify-center text-gray-500"><Loader2 className="animate-spin" /></div>;
 

@@ -48,7 +48,11 @@ function AuthErrorNotification() {
 
 function ScrollToTop() {
   const { pathname } = useLocation();
-  useEffect(() => window.scrollTo(0, 0), [pathname]);
+  // Braces matter: Chrome's scrollTo now returns a Promise, and an effect must
+  // return nothing or a cleanup function, or React crashes on the next page change.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
   return null;
 }
 
@@ -74,7 +78,9 @@ function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   const solid = scrolled || location.pathname !== '/' || menuOpen;
   const linkClass = ({ isActive }: { isActive: boolean }) => cn('transition-colors', isActive ? 'text-white' : 'text-gray-400 hover:text-white');
