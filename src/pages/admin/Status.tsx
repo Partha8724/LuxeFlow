@@ -8,6 +8,8 @@ interface Check {
   id: string;
   label: string;
   ok: boolean;
+  /** True when the check can't be judged yet, like order emails before the first order. */
+  pending?: boolean;
   note: string;
 }
 
@@ -42,7 +44,7 @@ export default function Status() {
     run();
   }, []);
 
-  const needed = checks?.filter((c) => !c.ok && !OPTIONAL.includes(c.id)) ?? [];
+  const needed = checks?.filter((c) => !c.ok && !c.pending && !OPTIONAL.includes(c.id)) ?? [];
 
   return (
     <div className="space-y-6">
@@ -63,7 +65,7 @@ export default function Status() {
                 {c.ok ? (
                   <CheckCircle2 size={18} className="text-green-400 mt-0.5 shrink-0" />
                 ) : (
-                  <AlertCircle size={18} className={cn('mt-0.5 shrink-0', OPTIONAL.includes(c.id) ? 'text-gray-500' : 'text-luxury-gold')} />
+                  <AlertCircle size={18} className={cn('mt-0.5 shrink-0', OPTIONAL.includes(c.id) || c.pending ? 'text-gray-500' : 'text-luxury-gold')} />
                 )}
                 <div>
                   <div className="text-sm text-white">{c.label}</div>
