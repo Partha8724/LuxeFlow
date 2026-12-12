@@ -226,6 +226,68 @@ export function createApp() {
     });
   });
 
+
+  // ----------------------------------------------------------- ADMIN: STATUS
+  // A real check of every service the store depends on, for the admin panel.
+  // It returns yes/no answers and short notes only, never keys.
+  app.get('/api/admin/status', requireAdmin, async (_req, res) => {
+    const checks: { id: string; label: string; ok: boolean; note: string }[] = [];
+
+    checks.push({
+      id: 'firebaseAdmin',
+      label: 'Server database access',
+      ok: true,
+      note: process.env.FIREBASE_SERVICE_ACCOUNT ? 'Connected with your service account.' : 'Connected with default credentials.',
+    });
+
+    if (!paypalConfigured()) {
+      checks.push({ id: 'paypal', label: 'PayPal payments', ok: false, note: 'Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in Vercel.' });
+    } else {
+      try {
+        await getPayPalAccessToken();
+        const live = process.env.PAYPAL_MODE === 'live';
+        checks.push({ id: 'paypal', label: 'PayPal payments', ok: live, note: live ? 'Live: real payments are taken.' : 'Sandbox: only test payments work. Set PAYPAL_MODE=live to take real money.' });
+      } catch {
+        checks.push({ id: 'paypal', label: 'PayPal payments', ok: false, note: `PayPal rejected the keys for ${process.env.PAYPAL_MODE === 'live' ? 'live' : 'sandbox'} mode. Check that the keys and PAYPAL_MODE match.` });
+      }
+    }
+
+    try {
+      const products = await db.collection('products').where('status', '==', 'active').limit(1).get();
+      checks.push({ id: 'products', label: 'Products in the shop', ok: !products.empty, note: products.empty ? 'No live products yet. Add some in Products.' : 'At least one product is live.' });
+    } catch {
+      checks.push({ id: 'products', label: 'Products in the shop', ok: false, note: 'Products could not be read.' });
+    }
+
+    try {
+      const mail = await db.collection('mail').orderBy('createdAt', 'desc').limit(5).get();
+      if (mail.empty) {
+        checks.push({ id: 'email', label: 'Order emails', ok: false, note: 'No emails sent yet. Install the Trigger Email from Firestore extension so they go out.' });
+      } else {
+        const states = mail.docs.map((d) => d.data().delivery?.state).filter(Boolean);
+        const sent = states.some((s) => s === 'SUCCESS');
+        const failed = states.find((s) => s === 'ERROR');
+        checks.push({
+          id: 'email',
+          label: 'Order emails',
+          ok: sent && !failed,
+          note: sent && !failed ? 'Emails are being delivered.' : failed ? 'The last emails failed to send. Check the extension\'s SMTP settings.' : 'Emails are waiting. The Trigger Email extension does not seem to be installed.',
+        });
+      }
+    } catch {
+      checks.push({ id: 'email', label: 'Order emails', ok: false, note: 'Email status could not be read.' });
+    }
+
+    checks.push({ id: 'owner', label: 'New-order alerts to you', ok: Boolean(process.env.STORE_OWNER_EMAIL), note: process.env.STORE_OWNER_EMAIL ? 'On.' : 'Add STORE_OWNER_EMAIL in Vercel to get an email for each order.' });
+    checks.push({ id: 'site', label: 'Store address in emails', ok: Boolean(process.env.SITE_URL), note: process.env.SITE_URL ? 'Tracking links in emails point to your store.' : 'Add SITE_URL in Vercel so emails include a tracking link.' });
+
+    const cj = await getActiveCJToken().catch(() => undefined);
+    checks.push({ id: 'cj', label: 'CJ Dropshipping (optional)', ok: Boolean(cj), note: cj ? 'Connected.' : 'Not connected. Only needed if CJ sends your products.' });
+    checks.push({ id: 'ai', label: 'AI writing (optional)', ok: Boolean(process.env.GEMINI_API_KEY), note: process.env.GEMINI_API_KEY ? 'On.' : 'Add GEMINI_API_KEY to use "Write with AI".' });
+
+    res.json({ checks, checkedAt: new Date().toISOString() });
+  });
+
   // ---------------------------------------------------------------- CHECKOUT
   // The price of every item is read from Firestore on the server, never from
   // the browser, so a customer can't change what they pay.

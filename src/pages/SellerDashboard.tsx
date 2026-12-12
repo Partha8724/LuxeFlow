@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3, Package, ShoppingBag, MessageSquare, Truck } from 'lucide-react';
+import { BarChart3, Package, ShoppingBag, MessageSquare, Truck, Activity } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { usePageMeta } from '../hooks/usePageMeta';
 import Overview from './admin/Overview';
@@ -7,6 +7,7 @@ import Products from './admin/Products';
 import Orders from './admin/Orders';
 import Suppliers from './admin/Suppliers';
 import Support from './admin/Support';
+import Status from './admin/Status';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: BarChart3, intro: 'Sales and stock, from your real orders.' },
@@ -14,6 +15,7 @@ const TABS = [
   { id: 'products', label: 'Products', icon: Package, intro: 'Add, edit, hide and remove what you sell.' },
   { id: 'suppliers', label: 'Suppliers', icon: Truck, intro: 'Connect CJ Dropshipping and add its products.' },
   { id: 'support', label: 'Messages', icon: MessageSquare, intro: 'Reply to customers who wrote through the site.' },
+  { id: 'status', label: 'Store status', icon: Activity, intro: 'What the live store has switched on, checked just now.' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -51,6 +53,7 @@ export default function SellerDashboard() {
       {tab === 'products' && <Products />}
       {tab === 'suppliers' && <Suppliers />}
       {tab === 'support' && <Support />}
+      {tab === 'status' && <Status />}
     </div>
   );
 }
