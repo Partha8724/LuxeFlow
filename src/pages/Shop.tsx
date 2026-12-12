@@ -4,7 +4,8 @@ import { cn, formatCurrency } from '../lib/utils';
 import { Product } from '../types';
 import { CATALOG } from '../data/catalog';
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { TiltCard } from '../components/motion/TiltCard';
 import { getRecommendations, AIRecommendation } from '../services/geminiService';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
@@ -296,76 +297,74 @@ function CheckoutOverlay({ product, onClose, onAddToCart }: CheckoutOverlayProps
   );
 }
 
-const ProductCard: React.FC<{ product: Product; index: number; onSelect: () => void }> = ({ product, index, onSelect }) => {
-  const [insight, setInsight] = useState<string | null>(null);
-  const [loadingInsight, setLoadingInsight] = useState(false);
-
-  const getInsight = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (insight) return;
-    setLoadingInsight(true);
-    // In a real app, this would hit AI engine for specific item insights
-    setTimeout(() => {
-      setInsight(`${product.category} · Tracked delivery to the UK & USA · 14-day returns`);
-      setLoadingInsight(false);
-    }, 1000);
-  };
-
+const ProductCard: React.FC<{ product: Product; index: number; onSelect: () => void }> = ({ product, onSelect }) => {
+  const { addToCart } = useCart();
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 30 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ delay: index * 0.1, duration: 1.2 }}
-      className="group"
-      onClick={onSelect}
-    >
-      <div className="aspect-[4/5] overflow-hidden bg-[#0a0a0a] relative border border-white/5 group-hover:border-luxury-gold/40 transition-all duration-700 cursor-pointer">
-        <img 
-          src={product.images[0]} 
-          className="w-full h-full object-cover brightness-90 grayscale-[0.3] group-hover:grayscale-0 group-hover:scale-105 transition-all duration-[2s]" 
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/80 opacity-0 group-hover:opacity-100 transition-opacity duration-1000" />
-        
-        <div className="absolute top-6 left-6 flex flex-col gap-2">
-           <span className="text-[8px] uppercase tracking-[0.4em] bg-black/60 backdrop-blur px-3 py-1.5 border border-white/10 text-white">
-             {product.category}
-           </span>
-        </div>
-
-        <button 
-          onClick={getInsight}
-          className="absolute top-6 right-6 w-10 h-10 rounded-none bg-black/60 backdrop-blur border border-white/10 text-luxury-gold flex items-center justify-center hover:bg-luxury-gold hover:text-white transition-all z-20 group/insight"
+    <article className="group">
+      <TiltCard max={7}>
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-label={`View ${product.name}`}
+          className="vitrine block w-full aspect-[4/5] overflow-hidden text-left"
         >
-          {loadingInsight ? <RefreshCcw size={14} className="animate-spin" /> : <Sparkles size={14} />}
-          {insight && (
-            <div className="absolute top-12 right-0 w-48 bg-black/90 backdrop-blur-xl border border-luxury-gold/30 p-3 text-[9px] uppercase tracking-widest leading-relaxed text-white z-30 pointer-events-none">
-              {insight}
-            </div>
-          )}
+          <img
+            src={product.images[0]}
+            alt={product.name}
+            loading="lazy"
+            className="absolute inset-[8%] w-[84%] h-[84%] object-cover transition-transform duration-700 group-hover:scale-[1.03]"
+            style={{ boxShadow: '0 30px 40px -24px rgb(0 0 0 / 0.9)', transform: 'translateZ(30px)' }}
+          />
+          <span className="absolute top-4 left-4 text-xs text-luxury-white/70 bg-luxury-black/60 backdrop-blur px-2.5 py-1">
+            {product.category}
+          </span>
         </button>
-
-        <div className="absolute inset-x-0 bottom-0 p-8 translate-y-full group-hover:translate-y-0 transition-transform duration-700 bg-white text-black flex justify-between items-center">
-            <span className="text-[10px] uppercase tracking-[0.3em] font-bold">Acquire Object</span>
-            <ShoppingBag size={16} />
+      </TiltCard>
+      <div className="mt-5 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 className="font-display font-semibold text-lg text-luxury-white leading-snug">
+            <button type="button" onClick={onSelect} className="text-left hover:text-luxury-gold transition-colors">{product.name}</button>
+          </h3>
+          <p className="text-sm text-luxury-white/50 mt-1 line-clamp-1">{product.description}</p>
         </div>
+        <span className="font-display text-luxury-white tabular-nums whitespace-nowrap">{formatCurrency(product.price, product.currency)}</span>
       </div>
-
-      <div className="mt-8 space-y-2">
-         <div className="flex justify-between items-baseline">
-            <h3 className="text-xl font-display italic font-light group-hover:text-luxury-gold transition-colors duration-500">{product.name}</h3>
-            <span className="text-xs font-mono opacity-60">{formatCurrency(product.price, product.currency)}</span>
-         </div>
-         <div className="h-px w-8 bg-white/10 group-hover:w-full group-hover:bg-luxury-gold/50 transition-all duration-1000" />
-         <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 line-clamp-1">{product.description}</p>
-      </div>
-    </motion.div>
+      <button
+        type="button"
+        onClick={() => addToCart(product)}
+        className="mt-4 w-full py-3 border border-luxury-white/15 text-sm text-luxury-white hover:bg-luxury-white hover:text-luxury-black transition-colors flex items-center justify-center gap-2"
+      >
+        <ShoppingBag size={15} /> Add to basket
+      </button>
+    </article>
   );
 }
 
 export default function Shop() {
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [filterCategory, setFilterCategory] = useState<string>('All');
+  const [params, setParams] = useSearchParams();
+  const [selectedProduct, setSelectedProductState] = useState<Product | null>(
+    () => MOCK_PRODUCTS.find(p => p.id === params.get('item')) ?? null
+  );
+  const [filterCategory, setFilterCategory] = useState<string>(() => params.get('category') || 'All');
+
+  // Keep the open product in the URL so it can be shared and the back button closes it.
+  const setSelectedProduct = (p: Product | null) => {
+    setSelectedProductState(p);
+    const next = new URLSearchParams(params);
+    if (p) next.set('item', p.id); else next.delete('item');
+    setParams(next, { replace: !p });
+    if (p) {
+      try {
+        const viewed: string[] = JSON.parse(localStorage.getItem('luxe_viewed_products') || '[]');
+        localStorage.setItem('luxe_viewed_products', JSON.stringify([...viewed.filter(id => id !== p.id), p.id].slice(-10)));
+      } catch { /* ignore */ }
+    }
+  };
+
+  useEffect(() => {
+    const id = params.get('item');
+    setSelectedProductState(id ? MOCK_PRODUCTS.find(p => p.id === id) ?? null : null);
+  }, [params]);
   const [searchTerm, setSearchTerm] = useState('');
   const [aiSearchQuery, setAiSearchQuery] = useState('');
   const [isAiSearchOpen, setIsAiSearchOpen] = useState(false);
@@ -410,7 +409,7 @@ export default function Shop() {
   const categories = ['All', ...new Set(MOCK_PRODUCTS.map(p => p.category))];
 
   return (
-    <div className="pt-40 px-12 pb-32 max-w-[1500px] mx-auto min-h-screen">
+    <div className="pt-32 md:pt-40 px-6 md:px-12 pb-32 max-w-[1400px] mx-auto min-h-screen">
       <AnimatePresence>
         {isAiSearchOpen && (
           <motion.div
@@ -465,53 +464,43 @@ export default function Shop() {
         )}
       </AnimatePresence>
 
-      <div className="fixed top-24 left-12 h-screen w-px bg-white/5 hidden xl:block" />
-      
       {/* Header */}
-      <div className="relative mb-24 flex flex-col md:flex-row justify-between items-end gap-12 border-b border-white/5 pb-10">
+      <div className="mb-16 md:mb-20 flex flex-col lg:flex-row lg:items-end justify-between gap-10 border-b border-luxury-white/10 pb-10">
         <div>
-           <div className="text-[10px] uppercase tracking-[0.5em] text-luxury-gold mb-4 font-bold flex items-center gap-4">
-             <div className="w-1.5 h-1.5 rounded-full bg-luxury-gold animate-pulse" />
-             Live Architecture v2.0
-           </div>
-           <h1 className="text-6xl md:text-8xl font-display font-light leading-none italic">
-             Global <span className="text-luxury-gold not-italic">Archive</span>
-           </h1>
+          <h1 className="font-display font-bold text-5xl md:text-7xl text-luxury-white tracking-[-0.04em]">The collection</h1>
+          <p className="mt-3 text-luxury-white/60">{filtered.length} {filtered.length === 1 ? 'piece' : 'pieces'}{filterCategory !== 'All' ? ` in ${filterCategory}` : ''}</p>
         </div>
 
-        <div className="flex flex-col items-end gap-8 w-full md:w-auto">
-           <div className="flex gap-10 overflow-x-auto pb-4 max-w-full no-scrollbar">
-              {categories.map(cat => (
-                <button 
-                  key={cat}
-                  onClick={() => setFilterCategory(cat)}
-                  className={cn(
-                    "text-[10px] uppercase tracking-[0.4em] transition-all whitespace-nowrap",
-                    filterCategory === cat ? "text-luxury-gold underline underline-offset-8" : "text-gray-500 hover:text-white"
-                  )}
-                >
-                  {cat}
-                </button>
-              ))}
-           </div>
-           <div className="flex items-center gap-6 w-full">
-              <button 
-                onClick={() => setIsAiSearchOpen(true)}
-                className="bg-luxury-gold/10 border border-luxury-gold/20 text-luxury-gold px-6 py-4 rounded-sm text-[10px] uppercase tracking-widest font-black hover:bg-luxury-gold hover:text-white transition-all flex items-center gap-3"
+        <div className="flex flex-col gap-5 w-full lg:w-auto">
+          <div role="tablist" aria-label="Filter by kind" className="flex gap-2 overflow-x-auto no-scrollbar">
+            {categories.map(cat => (
+              <button
+                key={cat}
+                role="tab"
+                aria-selected={filterCategory === cat}
+                onClick={() => setFilterCategory(cat)}
+                className={cn(
+                  "px-4 py-2 text-sm whitespace-nowrap border transition-colors",
+                  filterCategory === cat
+                    ? "bg-luxury-white text-luxury-black border-luxury-white"
+                    : "border-luxury-white/15 text-luxury-white/70 hover:text-luxury-white hover:border-luxury-white/40"
+                )}
               >
-                <Wand2 size={16} /> AI Architect
+                {cat}
               </button>
-              <div className="relative flex-1 md:w-80">
-                <input 
-                  type="text" 
-                  placeholder="Search Collection..." 
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 p-4 pl-12 text-[10px] uppercase tracking-[0.3em] outline-none focus:border-luxury-gold transition-all"
-                />
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-700" size={16} />
-              </div>
-           </div>
+            ))}
+          </div>
+          <label className="relative block lg:w-96">
+            <span className="sr-only">Search the collection</span>
+            <input
+              type="search"
+              placeholder="Search by name"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-luxury-white/[0.04] border border-luxury-white/15 py-3 pl-11 pr-4 text-sm text-luxury-white outline-none focus:border-luxury-gold transition-colors placeholder:text-luxury-white/40"
+            />
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-luxury-white/40" size={16} />
+          </label>
         </div>
       </div>
 
@@ -525,8 +514,8 @@ export default function Shop() {
             <Zap className="text-luxury-gold/20" size={64} />
           </div>
           <div className="relative z-10 max-w-2xl mb-16">
-            <div className="text-[10px] uppercase tracking-[0.3em] text-luxury-gold mb-4 font-bold">Predictive Curation</div>
-            <h2 className="text-3xl font-display font-light mb-6">Maison Insights</h2>
+            <div className="text-[10px] uppercase tracking-[0.3em] text-luxury-gold mb-4 font-bold">Picked for you</div>
+            <h2 className="text-3xl font-display font-light mb-6">Based on what you viewed</h2>
             <p className="text-sm text-gray-400 font-light italic leading-relaxed">"{recs.reasoning}"</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
@@ -538,7 +527,13 @@ export default function Shop() {
       )}
 
       {/* Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-12 gap-y-32">
+      {filtered.length === 0 && (
+        <div className="py-24 text-center">
+          <p className="text-luxury-white/70">Nothing matches "{searchTerm}".</p>
+          <button onClick={() => { setSearchTerm(''); setFilterCategory('All'); }} className="mt-4 text-luxury-gold underline underline-offset-4">Clear search and filters</button>
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-16 md:gap-y-20">
         {filtered.map((product, idx) => (
           <ProductCard 
             key={product.id} 

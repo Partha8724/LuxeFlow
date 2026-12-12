@@ -32,11 +32,6 @@ function PageLoader() {
   );
 }
 
-function ScrollToTop() {
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
-  return null;
-}
 
 function NotFound() {
   return (
@@ -51,17 +46,17 @@ function NotFound() {
 }
 
 const NAV_LINKS = [
-  { to: '/shop', label: 'Boutique' },
+  { to: '/shop', label: 'Shop' },
   { to: '/discover', label: 'Discover' },
-  { to: '/track', label: 'Tracking' },
-  { to: '/influencers', label: 'Partnership' },
-  { to: '/seller', label: 'Philosophy' },
+  { to: '/track', label: 'Track order' },
+  { to: '/about', label: 'About' },
 ];
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
 import { MiniCart } from './components/MiniCart';
 import { TrustBanner } from './components/ConversionTriggers';
 import { CookieNotice } from './components/CookieNotice';
+import { SmoothScroll, ScrollProgress } from './components/motion/SmoothScroll';
 import ChatWidget from './components/ChatWidget';
 
 function AuthErrorNotification() {
@@ -115,30 +110,24 @@ function Navbar() {
 
   return (
     <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-1000 ${
-      scrolled || location.pathname !== '/' ? 'h-20 glass editorial-border border-b' : 'h-28 bg-transparent'
+      scrolled || location.pathname !== '/' ? 'h-16 md:h-20 glass editorial-border border-b' : 'h-20 md:h-24 bg-transparent'
     }`}>
       <div className="max-w-[1400px] mx-auto px-6 md:px-12 h-full flex items-center justify-between">
         <div className="flex items-center gap-12">
-          <Link to="/" aria-label="LuxeDoow home" className="text-2xl font-display font-medium tracking-tighter flex items-center gap-1">
-            LUXE<span className="text-luxury-gold italic">DOOW</span>
+          <Link to="/" aria-label="LuxeDoow home" className="text-xl font-display font-bold tracking-[-0.03em] flex items-center">
+            Luxe<span className="text-luxury-gold">doow</span>
           </Link>
           
-          <div className="hidden lg:flex items-center gap-10 text-xs-wide text-gray-500">
+          <div className="hidden lg:flex items-center gap-8 text-sm text-luxury-white/60">
             {NAV_LINKS.map(l => (
               <Link key={l.to} to={l.to} className={`hover:text-white transition-colors ${location.pathname === l.to ? 'text-white' : ''}`}>{l.label}</Link>
             ))}
-            {user && <Link to="/sovereign" className="text-luxury-gold hover:text-white transition-colors">Sovereign Layer</Link>}
+            
           </div>
         </div>
 
         <div className="flex items-center gap-4 md:gap-10">
-          <div className="hidden md:flex bg-white/5 border border-white/10 rounded-full px-5 py-2 text-[9px] tracking-widest items-center gap-4 text-gray-400">
-            <span className="text-white">GBP £</span>
-            <div className="w-px h-3 bg-white/10"></div>
-            <span className="hover:text-white transition-colors cursor-pointer">USD $</span>
-          </div>
           <div className="flex items-center gap-4 md:gap-8">
-            <button aria-label="Region" className="text-gray-500 hover:text-luxury-gold transition-colors hidden sm:block"><Globe size={16} /></button>
             <button onClick={toggleCart} aria-label={`Open cart (${cartItemCount} items)`} className="relative group">
               <ShoppingBag size={18} className="text-white group-hover:text-luxury-gold transition-colors" />
               {cartItemCount > 0 && (
@@ -161,8 +150,7 @@ function Navbar() {
                       )}
                    </div>
                    <div className="text-left hidden lg:block">
-                     <p className="text-[8px] text-luxury-gold uppercase tracking-[0.4em] font-black leading-tight">Master Tier</p>
-                     <p className="text-[11px] font-display font-medium text-white tracking-tight">{user.displayName || 'Architect'}</p>
+                     <p className="text-sm text-luxury-white">{user.displayName?.split(' ')[0] || 'Account'}</p>
                    </div>
                  </Link>
                  <div className="h-6 w-px bg-white/5 mx-2"></div>
@@ -171,9 +159,9 @@ function Navbar() {
                  </button>
               </div>
             ) : (
-              <Link to="/auth" className="hidden sm:flex items-center gap-2 text-[10px] font-mono text-gray-400 hover:text-luxury-gold transition-colors uppercase tracking-widest border border-white/10 px-4 py-2 rounded-sm bg-white/[0.02] hover:bg-white/[0.05]">
+              <Link to="/auth" className="hidden sm:flex items-center gap-2 text-sm text-luxury-white/80 hover:text-luxury-white transition-colors border border-luxury-white/15 px-4 py-2 hover:border-luxury-white/40">
                 <LogIn size={14} />
-                <span>Identification</span>
+                <span>Sign in</span>
               </Link>
             )}
             <button
@@ -196,11 +184,11 @@ function Navbar() {
             exit={{ opacity: 0, y: -10 }}
             className="lg:hidden absolute top-full left-0 right-0 bg-[#050505]/95 backdrop-blur-xl border-b border-white/10"
           >
-            <div className="px-6 py-8 flex flex-col gap-6 text-xs uppercase tracking-[0.3em] text-gray-400">
+            <div className="px-6 py-8 flex flex-col gap-5 text-base text-luxury-white/75">
               {NAV_LINKS.map(l => (
                 <Link key={l.to} to={l.to} className="hover:text-white transition-colors">{l.label}</Link>
               ))}
-              {user && <Link to="/sovereign" className="text-luxury-gold">Sovereign Layer</Link>}
+              <Link to="/seller">Sell with us</Link>
               <div className="h-px bg-white/10" />
               {user ? (
                 <>
@@ -238,7 +226,8 @@ export default function App() {
               <MiniCart />
               <ChatWidget />
               <AuthErrorNotification />
-              <ScrollToTop />
+              <SmoothScroll />
+              <ScrollProgress />
               <main>
                 <Suspense fallback={<PageLoader />}>
                   <Routes>
@@ -266,26 +255,24 @@ export default function App() {
             <footer className="py-24 border-t border-white/5 px-8">
               <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-12 gap-y-20">
                 <div className="col-span-1 md:col-span-2 space-y-6">
-                  <h2 className="text-2xl font-display tracking-tighter">LUXE<span className="text-luxury-gold">DOOW</span></h2>
+                  <h2 className="text-2xl font-display font-bold tracking-[-0.03em]">Luxe<span className="text-luxury-gold">doow</span></h2>
                   <p className="max-w-md text-gray-500 font-light text-sm leading-relaxed">
-                    The architect's OS for billionaire-tier dropshipping. 
-                    Optimized for global logistics with AI-powered marketing and autonomous fulfillment.
+                    Watches, tailoring and pieces for the home, delivered with tracking to the UK and USA.
                   </p>
                 </div>
                 <div className="space-y-6">
-                  <h3 className="text-[10px] uppercase tracking-[0.3em] font-medium text-gray-400">Navigation</h3>
-                  <ul className="space-y-4 text-xs font-light text-gray-500 uppercase tracking-widest">
-                    <li><Link to="/shop" className="hover:text-white transition-colors">Boutique</Link></li>
-                    <li><Link to="/discover" className="hover:text-white transition-colors">Viral Feed</Link></li>
-                    <li><Link to="/track" className="hover:text-white transition-colors">Global Tracking</Link></li>
-                    <li><Link to="/influencers" className="hover:text-white transition-colors">Influencer Node</Link></li>
-                    <li><Link to="/sovereign" className="hover:text-white transition-colors">Sovereign Control</Link></li>
+                  <h3 className="text-sm font-semibold text-luxury-white">Navigation</h3>
+                  <ul className="space-y-3 text-sm text-luxury-white/55">
+                    <li><Link to="/shop" className="hover:text-white transition-colors">Shop</Link></li>
+                    <li><Link to="/discover" className="hover:text-white transition-colors">Discover</Link></li>
+                    <li><Link to="/track" className="hover:text-white transition-colors">Track order</Link></li>
+                    <li><Link to="/influencers" className="hover:text-white transition-colors">Creators</Link></li>
                     <li><Link to="/seller" className="hover:text-white transition-colors">Sell With Us</Link></li>
                   </ul>
                 </div>
                 <div className="space-y-6">
-                  <h3 className="text-[10px] uppercase tracking-[0.3em] font-medium text-gray-400">Customer Care</h3>
-                  <ul className="space-y-4 text-xs font-light text-gray-500 uppercase tracking-widest">
+                  <h3 className="text-sm font-semibold text-luxury-white">Customer Care</h3>
+                  <ul className="space-y-3 text-sm text-luxury-white/55">
                     <li><Link to="/contact" className="hover:text-white transition-colors">Contact Us</Link></li>
                     <li><Link to="/shipping" className="hover:text-white transition-colors">Shipping</Link></li>
                     <li><Link to="/returns" className="hover:text-white transition-colors">Returns &amp; Refunds</Link></li>
@@ -294,8 +281,8 @@ export default function App() {
                 </div>
               </div>
               <div className="max-w-7xl mx-auto mt-24 pt-12 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-6">
-                <span className="text-[9px] uppercase tracking-[0.5em] text-gray-600">© {new Date().getFullYear()} LuxeFlow Global. All Rights Reserved.</span>
-                <div className="flex gap-8 text-[9px] uppercase tracking-[0.5em] text-gray-600">
+                <span className="text-xs text-luxury-white/40">© {new Date().getFullYear()} LuxeFlow Global. All Rights Reserved.</span>
+                <div className="flex gap-6 text-xs text-luxury-white/40">
                   <Link to="/privacy" className="hover:text-white">Privacy</Link>
                   <Link to="/terms" className="hover:text-white">Terms</Link>
                   <Link to="/returns" className="hover:text-white">Returns</Link>

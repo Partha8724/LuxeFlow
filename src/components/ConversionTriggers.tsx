@@ -16,8 +16,8 @@ export function TrustBanner() {
     <div className="bg-luxury-gold py-1.5 px-6 flex items-center justify-center gap-8 overflow-hidden">
       {MESSAGES.map(({ icon: Icon, text }, i) => (
         <div key={text} className={`items-center gap-3 whitespace-nowrap ${i === 0 ? 'flex' : 'hidden sm:flex'}`}>
-          <Icon size={12} className="text-black" />
-          <span className="text-black text-[9px] uppercase tracking-[0.4em] font-black">{text}</span>
+          <Icon size={13} className="text-luxury-black" />
+          <span className="text-luxury-black text-xs font-semibold">{text}</span>
         </div>
       ))}
     </div>
