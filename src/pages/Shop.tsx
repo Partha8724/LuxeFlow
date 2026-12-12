@@ -2,97 +2,17 @@ import { motion, AnimatePresence } from 'motion/react';
 import { RefreshCcw, ShoppingBag, Eye, Heart, X, ShieldCheck, Truck, Sparkles, TrendingUp, Zap, Anchor, MapPin, AlertCircle, RefreshCw, Wand2, Search } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
 import { Product } from '../types';
+import { CATALOG } from '../data/catalog';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import axios from 'axios';
 import { getRecommendations, AIRecommendation } from '../services/geminiService';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
 import PayPalPayment from '../components/PayPalPayment';
 import { db } from '../lib/firebase';
-import { doc, getDoc, collection, addDoc, Timestamp } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 
-const MOCK_PRODUCTS: Product[] = [
-  {
-    id: '1',
-    name: "Architectural Silk Blazer",
-    description: "Hand-stitched mulberry silk from Lake Como. Optimized for early autumn evening events.",
-    price: 1250,
-    currency: 'GBP',
-    images: [
-      "https://images.unsplash.com/photo-1594932224010-75f2a778b87d?auto=format&fit=crop&q=80&w=1000",
-      "https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&q=80&w=1000"
-    ],
-    category: "Couture",
-    status: 'active',
-    supplier: 'Direct',
-    variants: [
-      { sku: 'BLAZER-S', size: 'S', priceModifier: 0 },
-      { sku: 'BLAZER-M', size: 'M', priceModifier: 0 }
-    ]
-  },
-  {
-    id: '2',
-    name: "Onyx Horizon Watch",
-    description: "Swiss-movement within a matte volcanic casing. A masterclass in stealth luxury.",
-    price: 4800,
-    currency: 'GBP',
-    images: [
-      "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=1000",
-      "https://images.unsplash.com/photo-1587836141349-eb7ba9872cb0?auto=format&fit=crop&q=80&w=1000"
-    ],
-    category: "Chronometry",
-    status: 'active',
-    supplier: 'Direct',
-    variants: [
-      { sku: 'WATCH-BLACK', color: 'Black', priceModifier: 0 },
-    ]
-  },
-  {
-    id: '3',
-    name: "Nebula Glass Decanter",
-    description: "Hand-blown recycled glass with gold particulate patterns inspired by deep space.",
-    price: 340,
-    currency: 'GBP',
-    images: ["https://images.unsplash.com/photo-1511384012138-3026553dc17d?auto=format&fit=crop&q=80&w=1000"],
-    category: "Objects",
-    status: 'active',
-    supplier: 'Direct'
-  },
-  {
-    id: '4',
-    name: "Brutalist Chair",
-    description: "Cold-rolled steel and minimalist aesthetic. Designed for sharp architectural spaces.",
-    price: 850,
-    currency: 'GBP',
-    images: ["https://images.unsplash.com/photo-1598300042247-d088f8ab3a91?auto=format&fit=crop&q=80&w=1000"],
-    category: "Objects",
-    status: 'active',
-    supplier: 'Direct'
-  },
-  {
-    id: '5',
-    name: "Cashmere Tech Overcoat",
-    description: "Water-repellent cashmere blend. Technical elegance for the modern explorer.",
-    price: 1850,
-    currency: 'GBP',
-    images: ["https://images.unsplash.com/photo-1539533727851-6a407ca8a97c?auto=format&fit=crop&q=80&w=1000"],
-    category: "Couture",
-    status: 'active',
-    supplier: 'CJ'
-  },
-  {
-    id: '6',
-    name: "Monolith Wireless Speaker",
-    description: "Sandstone texture with 360-degree acoustic clarity. Sound as an architectural element.",
-    price: 1200,
-    currency: 'GBP',
-    images: ["https://images.unsplash.com/photo-1589003077984-894e133dabab?auto=format&fit=crop&q=80&w=1000"],
-    category: "Electronics",
-    status: 'active',
-    supplier: 'CJ'
-  }
-];
+const MOCK_PRODUCTS: Product[] = CATALOG;
 
 interface CheckoutOverlayProps {
   product: Product;
@@ -141,29 +61,12 @@ function CheckoutOverlay({ product, onClose, onAddToCart }: CheckoutOverlayProps
     };
   }, [user]);
 
-  const handlePaymentSuccess = async (details: any) => {
-    console.log('Payment Successful:', details);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  // The server creates and records the order; here we only show the result.
+  const handlePaymentSuccess = () => {
+    setPaymentError(null);
     setSuccess(true);
-    
-    // Create actual order in Firestore
-    if (user) {
-      try {
-        await addDoc(collection(db, 'orders'), {
-          userId: user.uid,
-          userEmail: user.email,
-          productId: product.id,
-          productName: product.name,
-          amount: product.price,
-          currency: product.currency,
-          status: 'authorized',
-          shippingAddress: address,
-          paypalOrderId: details.id,
-          timestamp: Timestamp.now()
-        });
-      } catch (err) {
-        console.error("Order logging failed:", err);
-      }
-    }
   };
 
   if (success) {
@@ -177,7 +80,7 @@ function CheckoutOverlay({ product, onClose, onAddToCart }: CheckoutOverlayProps
            <ShieldCheck size={48} />
         </div>
         <h2 className="text-4xl font-display font-light mb-4">Procurement Authorized</h2>
-        <p className="text-gray-500 text-xs uppercase tracking-[0.4em] mb-12">The object has been reserved. Tracking link deployed to email.</p>
+        <p className="text-gray-500 text-xs uppercase tracking-[0.4em] mb-12">Payment confirmed. You can follow this order from your Orders page.</p>
         <button 
           onClick={onClose}
           className="px-12 py-5 border border-white/20 text-white text-[10px] uppercase tracking-[0.4em] hover:bg-white hover:text-black transition-all"
@@ -337,12 +240,23 @@ function CheckoutOverlay({ product, onClose, onAddToCart }: CheckoutOverlayProps
                         </button>
                       </div>
                     ) : (
-                      <PayPalPayment 
-                        amount={product.price}
-                        currency={product.currency}
-                        onSuccess={handlePaymentSuccess}
-                        onError={(err) => console.error(err)}
-                      />
+                      <div className="space-y-4">
+                        {!user ? (
+                          <Link to="/auth" className="block w-full text-center py-6 bg-white text-black text-[11px] uppercase tracking-[0.5em] font-black hover:bg-luxury-gold hover:text-white transition-all">
+                            Sign in to purchase
+                          </Link>
+                        ) : (
+                          <PayPalPayment
+                            items={[{ productId: product.id, quantity: 1 }]}
+                            shippingInfo={{ name: user.displayName || '', address: address.street, city: address.city, postcode: address.postcode, country: address.country }}
+                            onSuccess={handlePaymentSuccess}
+                            onError={setPaymentError}
+                          />
+                        )}
+                        {paymentError && (
+                          <p role="alert" className="text-[11px] text-red-400 text-center">{paymentError}</p>
+                        )}
+                      </div>
                     )}
 
                     <div className="flex items-center gap-6 mt-12">

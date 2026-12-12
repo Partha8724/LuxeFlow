@@ -1,15 +1,23 @@
 import React from 'react';
 import { PayPalButtons, usePayPalScriptReducer } from "@paypal/react-paypal-js";
 import { Loader2 } from 'lucide-react';
+import { api, apiErrorMessage } from '../lib/api';
 
-interface PayPalPaymentProps {
-  amount: number;
-  currency: string;
-  onSuccess: (details: any) => void;
-  onError: (error: any) => void;
+export interface CheckoutLine {
+  productId: string;
+  quantity: number;
 }
 
-export default function PayPalPayment({ amount, currency, onSuccess, onError }: PayPalPaymentProps) {
+interface PayPalPaymentProps {
+  /** What is being bought. Prices are worked out on the server, never here. */
+  items: CheckoutLine[];
+  /** Optional saved address, used only if PayPal does not return one. */
+  shippingInfo?: Record<string, string>;
+  onSuccess: (orderId: string) => void;
+  onError: (message: string) => void;
+}
+
+export default function PayPalPayment({ items, shippingInfo, onSuccess, onError }: PayPalPaymentProps) {
   const [{ isPending }] = usePayPalScriptReducer();
 
   return (
@@ -21,28 +29,29 @@ export default function PayPalPayment({ amount, currency, onSuccess, onError }: 
       )}
       <PayPalButtons
         style={{ layout: "vertical", color: "gold", shape: "rect", label: "pay" }}
-        createOrder={(data, actions) => {
-          return actions.order.create({
-            intent: "CAPTURE",
-            purchase_units: [
-              {
-                amount: {
-                  currency_code: currency,
-                  value: amount.toString(),
-                },
-              },
-            ],
-          });
+        // Re-create the buttons when the cart changes so the server prices the latest items.
+        forceReRender={[JSON.stringify(items)]}
+        createOrder={async () => {
+          try {
+            const res = await api.post('/paypal/create-order', { items });
+            return res.data.id as string;
+          } catch (err) {
+            const msg = apiErrorMessage(err, 'Could not start checkout.');
+            onError(msg);
+            throw new Error(msg);
+          }
         }}
-        onApprove={async (data, actions) => {
-          if (actions.order) {
-            const details = await actions.order.capture();
-            onSuccess(details);
+        onApprove={async (data) => {
+          try {
+            await api.post('/paypal/capture-order', { orderID: data.orderID, shippingInfo });
+            onSuccess(data.orderID);
+          } catch (err) {
+            onError(apiErrorMessage(err, 'Payment could not be completed.'));
           }
         }}
         onError={(err) => {
           console.error("PayPal Error:", err);
-          onError(err);
+          onError('PayPal reported a problem. No payment was taken.');
         }}
       />
     </div>

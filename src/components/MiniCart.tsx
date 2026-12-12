@@ -1,16 +1,38 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Trash2, ShieldCheck, ArrowRight, ShoppingBag } from 'lucide-react';
+import { X, Trash2, ShieldCheck, ArrowRight, ShoppingBag, Minus, Plus, CheckCircle2 } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { formatCurrency } from '../lib/utils';
-import { PayPalButtons } from "@paypal/react-paypal-js";
-import axios from 'axios';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import PayPalPayment from './PayPalPayment';
+import { MAX_QTY_PER_ITEM } from '../contexts/CartContext';
 
 export function MiniCart() {
-  const { cart, isCartOpen, toggleCart, removeFromCart, cartTotal } = useCart();
+  const { cart, isCartOpen, toggleCart, closeCart, removeFromCart, updateQuantity, clearCart, cartTotal, cartCurrency } = useCart();
   const { user, signInWithGoogle } = useAuth();
-  const [status, setStatus] = React.useState<'idle' | 'processing' | 'success' | 'error'>('idle');
+  const [stage, setStage] = React.useState<'cart' | 'pay' | 'done'>('cart');
+  const [error, setError] = React.useState<string | null>(null);
+  const [lastOrderId, setLastOrderId] = React.useState<string | null>(null);
+
+  // Reset to the cart view whenever the drawer is reopened, and close on Escape.
+  React.useEffect(() => {
+    if (!isCartOpen) return;
+    if (stage === 'done') setStage('cart');
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeCart();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCartOpen]);
+
+  React.useEffect(() => {
+    if (cart.length === 0 && stage === 'pay') setStage('cart');
+  }, [cart.length, stage]);
+
+  const checkoutItems = React.useMemo(
+    () => cart.map(i => ({ productId: i.product.id, quantity: i.quantity })),
+    [cart]
+  );
 
   return (
     <AnimatePresence>
@@ -31,6 +53,9 @@ export function MiniCart() {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Shopping cart"
             className="fixed top-0 right-0 h-full w-full sm:w-[500px] bg-[#050505] border-l border-white/10 z-[100] flex flex-col pt-safe-top shadow-[-20px_0_100px_rgba(0,0,0,0.8)]"
           >
             {/* Header */}
@@ -41,6 +66,7 @@ export function MiniCart() {
               </div>
               <button 
                 onClick={toggleCart} 
+                aria-label="Close cart"
                 className="w-12 h-12 rounded-full border border-white/5 flex items-center justify-center text-gray-500 hover:text-white hover:border-white/20 transition-all group"
               >
                 <X size={20} strokeWidth={1.5} className="group-hover:rotate-90 transition-transform duration-500" />
@@ -49,7 +75,22 @@ export function MiniCart() {
 
             {/* Cart Items */}
             <div className="flex-1 overflow-y-auto px-10 py-10 space-y-8 scrollbar-hide">
-              {cart.length === 0 ? (
+              {stage === 'done' ? (
+                <div className="h-full flex flex-col items-center justify-center text-center space-y-6">
+                  <CheckCircle2 size={56} strokeWidth={1} className="text-luxury-gold" />
+                  <h3 className="text-2xl font-display text-white">Payment confirmed</h3>
+                  <p className="text-xs text-gray-500 max-w-xs leading-relaxed">
+                    Thank you. Your order{lastOrderId ? ` ${lastOrderId.slice(0, 8)}…` : ''} is being prepared and will appear on your Orders page.
+                  </p>
+                  <Link
+                    to="/orders"
+                    onClick={closeCart}
+                    className="px-8 py-3 border border-white/10 text-[9px] uppercase tracking-widest hover:bg-white hover:text-black transition-all"
+                  >
+                    View my orders
+                  </Link>
+                </div>
+              ) : cart.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center space-y-6 opacity-30">
                   <ShoppingBag size={64} strokeWidth={1} className="text-gray-700" />
                   <p className="text-[10px] font-bold uppercase tracking-[0.5em] text-gray-500">The Reserve is Empty.</p>
@@ -74,6 +115,7 @@ export function MiniCart() {
                         </div>
                         <button 
                           onClick={() => removeFromCart(item.product.id)}
+                          aria-label={`Remove ${item.product.name}`}
                           className="text-gray-700 hover:text-red-500 transition-colors p-2"
                         >
                           <Trash2 size={16} />
@@ -84,9 +126,18 @@ export function MiniCart() {
                          <div className="space-y-1">
                             <span className="text-[9px] uppercase tracking-widest text-gray-500 font-bold block">Quantity</span>
                             <div className="flex items-center gap-4 text-xs font-mono text-white">
-                               <button className="text-gray-600 hover:text-white">—</button>
-                               <span>{item.quantity}</span>
-                               <button className="text-gray-600 hover:text-white">+</button>
+                               <button
+                                 onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                                 aria-label={`Decrease quantity of ${item.product.name}`}
+                                 className="text-gray-600 hover:text-white p-1"
+                               ><Minus size={12} /></button>
+                               <span aria-live="polite">{item.quantity}</span>
+                               <button
+                                 onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                                 disabled={item.quantity >= MAX_QTY_PER_ITEM}
+                                 aria-label={`Increase quantity of ${item.product.name}`}
+                                 className="text-gray-600 hover:text-white p-1 disabled:opacity-30 disabled:cursor-not-allowed"
+                               ><Plus size={12} /></button>
                             </div>
                          </div>
                          <div className="text-xl font-display italic text-white tracking-tight">
@@ -100,13 +151,13 @@ export function MiniCart() {
             </div>
 
             {/* Footer / Checkout */}
-            {cart.length > 0 && (
+            {cart.length > 0 && stage !== 'done' && (
               <div className="p-10 border-t border-white/10 bg-[#080808] space-y-8">
                 <div className="flex justify-between items-end">
                   <div>
                     <p className="text-[10px] text-gray-500 uppercase tracking-[0.4em] font-black mb-2">Total Value</p>
                     <p className="text-3xl font-display font-bold text-white tracking-tighter">
-                      {formatCurrency(cartTotal, cart[0].product.currency)}
+                      {formatCurrency(cartTotal, cartCurrency)}
                     </p>
                   </div>
                   <div className="text-right">
@@ -128,21 +179,37 @@ export function MiniCart() {
                      </button>
                    </div>
                 ) : (
-                   <div className="space-y-8">
-                      <button 
-                        className="w-full bg-luxury-gold text-white py-6 text-[11px] uppercase tracking-[0.6em] font-black hover:bg-white hover:text-black transition-all shadow-[0_20px_40px_rgba(212,175,55,0.2)] flex items-center justify-center gap-4 group"
-                      >
-                         Initialize Settlement <ArrowRight size={18} className="group-hover:translate-x-2 transition-transform" />
-                      </button>
-                      <div className="flex flex-col items-center gap-4">
-                         <div className="flex gap-6 opacity-30">
-                            {/* Card Network Logos Placeholder */}
-                            <div className="w-10 h-6 bg-white/20 rounded-sm" />
-                            <div className="w-10 h-6 bg-white/20 rounded-sm" />
-                            <div className="w-10 h-6 bg-white/20 rounded-sm" />
-                         </div>
-                         <p className="text-[9px] uppercase tracking-[0.5em] text-gray-700">Encrypted via Billion-Dollar Shield</p>
-                      </div>
+                   <div className="space-y-6">
+                      {stage === 'cart' ? (
+                        <button
+                          onClick={() => { setError(null); setStage('pay'); }}
+                          className="w-full bg-luxury-gold text-white py-6 text-[11px] uppercase tracking-[0.6em] font-black hover:bg-white hover:text-black transition-all shadow-[0_20px_40px_rgba(212,175,55,0.2)] flex items-center justify-center gap-4 group"
+                        >
+                           Checkout <ArrowRight size={18} className="group-hover:translate-x-2 transition-transform" />
+                        </button>
+                      ) : (
+                        <div className="space-y-4">
+                          <PayPalPayment
+                            items={checkoutItems}
+                            onSuccess={(orderId) => {
+                              setLastOrderId(orderId);
+                              clearCart();
+                              setStage('done');
+                            }}
+                            onError={setError}
+                          />
+                          <button
+                            onClick={() => setStage('cart')}
+                            className="w-full text-[9px] uppercase tracking-[0.4em] text-gray-500 hover:text-white transition-colors"
+                          >
+                            Back to cart
+                          </button>
+                        </div>
+                      )}
+                      {error && <p role="alert" className="text-[11px] text-red-400 text-center">{error}</p>}
+                      <p className="text-[9px] uppercase tracking-[0.4em] text-gray-700 text-center">
+                        Secure payment by PayPal · Shipping address confirmed at PayPal
+                      </p>
                    </div>
                 )}
               </div>

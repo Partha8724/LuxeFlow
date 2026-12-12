@@ -1,13 +1,16 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import axios from 'axios';
-import * as admin from 'firebase-admin';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+
+// Gemini 1.5 models are retired. Override with GEMINI_MODEL if you prefer another model.
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
 
 // The "Brain" of the LuxeFlow automated eCommerce platform
 export class StoreIntelligenceEngine {
   private genAI: GoogleGenerativeAI;
-  private db: admin.firestore.Firestore;
+  private db: Firestore;
   
-  constructor(apiKey: string, dbInstance: admin.firestore.Firestore) {
+  constructor(apiKey: string, dbInstance: Firestore) {
     this.genAI = new GoogleGenerativeAI(apiKey);
     this.db = dbInstance;
   }
@@ -17,7 +20,7 @@ export class StoreIntelligenceEngine {
    * Resolves customer queries instantly by connecting to APIs.
    */
   async resolveCustomerQuery(userMessage: string, orderId?: string) {
-    const model = this.genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+    const model = this.genAI.getGenerativeModel({ model: MODEL });
     
     // In a real environment, we'd use tools/function calling schemas.
     // For now, simulating the agent's decision logic.
@@ -51,7 +54,7 @@ export class StoreIntelligenceEngine {
    * Hooks into CJ Data and translates it to "Luxury" UK/US standard.
    */
   async localizeProduct(rawCJData: any, targetMarket: 'UK' | 'US' = 'UK') {
-    const model = this.genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+    const model = this.genAI.getGenerativeModel({ model: MODEL });
     
     const prompt = `
       You are a high-end eCommerce copywriter. Re-brand this raw dropshipping product into a Luxury object.
@@ -114,7 +117,7 @@ export class StoreIntelligenceEngine {
   }
 
   private async handleOutOfStockCrisis(orderId: string, outOfStockItem: any) {
-    const model = this.genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+    const model = this.genAI.getGenerativeModel({ model: MODEL });
     const prompt = `
       An item purchased by a VIP customer is newly out of stock.
       Product: ${outOfStockItem.name || 'Luxury Item'}
@@ -153,7 +156,7 @@ export class StoreIntelligenceEngine {
     
     await this.db.collection('products').doc(productId).update({
       price: newPrice,
-      lastProfitGuardianRun: admin.firestore.FieldValue.serverTimestamp()
+      lastProfitGuardianRun: FieldValue.serverTimestamp()
     });
 
     return newPrice;
@@ -176,7 +179,7 @@ export class StoreIntelligenceEngine {
    * Uses sales velocity to generate hyper-targeted ad scripts.
    */
   async generatePredictiveAdStrategy(weatherCondition: string = 'Raining', city: string = 'New York') {
-    const model = this.genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+    const model = this.genAI.getGenerativeModel({ model: MODEL });
     const topProducts = await this.db.collection('products').orderBy('sales', 'desc').limit(3).get();
     const productNames = topProducts.docs.map(d => d.data().name).join(', ');
 
@@ -195,7 +198,7 @@ export class StoreIntelligenceEngine {
    * Recommendations based on browsing history
    */
   async getRecommendations(browsingHistory: string[], allProducts: any[]) {
-    const model = this.genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+    const model = this.genAI.getGenerativeModel({ model: MODEL });
     const prompt = `
 You are a luxury fashion and lifestyle curator.
 Based on the user's recent interactions with the following product IDs: ${browsingHistory.join(', ')}.
@@ -209,6 +212,12 @@ Return ONLY a raw JSON format (no markdown, no backticks) with: { "productIds": 
 
     const result = await model.generateContent(prompt);
     const textResponse = result.response.text().replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '');
-    return JSON.parse(textResponse);
+    const parsed = JSON.parse(textResponse);
+    // Never trust model output blindly: keep only IDs that really exist.
+    const validIds = new Set(allProducts.map(p => p.id));
+    return {
+      productIds: (Array.isArray(parsed.productIds) ? parsed.productIds : []).filter((id: string) => validIds.has(id)).slice(0, 3),
+      reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning.slice(0, 400) : '',
+    };
   }
 }

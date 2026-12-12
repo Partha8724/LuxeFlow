@@ -4,6 +4,7 @@ import { ShoppingBag, Heart, MessageCircle, Share2, Music2, ShoppingCart, ArrowL
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../contexts/CartContext';
 import { formatCurrency } from '../lib/utils';
+import { findProduct } from '../data/catalog';
 
 // Mock data for viral products
 const VIRAL_PRODUCTS = [
@@ -75,7 +76,10 @@ export default function Discover() {
           key={product.id} 
           product={product} 
           muted={muted} 
-          onAdd={() => addToCart(product as any)}
+          onAdd={() => {
+            const catalogProduct = findProduct(product.id);
+            if (catalogProduct) addToCart(catalogProduct);
+          }}
         />
       ))}
     </div>

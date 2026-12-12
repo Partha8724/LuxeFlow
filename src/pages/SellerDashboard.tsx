@@ -4,7 +4,7 @@ import { Package, RefreshCcw, Wand2, TrendingUp, Truck, ShieldCheck, AlertCircle
 import { db, auth } from '../lib/firebase';
 import { collection, query, orderBy, onSnapshot, addDoc, Timestamp, doc, updateDoc, getDocs, where } from 'firebase/firestore';
 import { cn } from '../lib/utils';
-import axios from 'axios';
+import { api } from '../lib/api';
 import { 
   AreaChart, 
   Area, 
@@ -514,7 +514,7 @@ function AIServiceCard() {
     setLoading(true);
     setError('');
     try {
-      const res = await axios.post('/api/ai/generate-description', { productName });
+      const res = await api.post('/ai/generate-description', { productName });
       setResult(res.data.description);
     } catch (e: any) {
       console.error(e);
@@ -684,9 +684,9 @@ function CJAuthCard() {
     setLoading(true);
     setError('');
     try {
-      const res = await axios.post('/api/supplier/cj/auth', { apiKey });
+      const res = await api.post('/supplier/cj/auth', { apiKey });
       if (res.data.success) {
-        setToken(res.data.accessToken);
+        setToken('connected');
       } else {
         setError(res.data.error || 'Authentication failed');
       }
@@ -736,7 +736,7 @@ function CJAuthCard() {
           <div className="flex items-center gap-2 text-green-500 text-[10px] uppercase tracking-widest">
             <ShieldCheck size={14} /> Bridge Established
           </div>
-          <p className="text-[9px] text-gray-500 italic">This token is now active for logistics sync.</p>
+          <p className="text-[9px] text-gray-500 italic">The supplier token is stored securely on the server and is now active for logistics sync.</p>
         </div>
       )}
 
@@ -833,7 +833,7 @@ function OrderList() {
 
   const fetchOrders = async () => {
     try {
-      const res = await axios.get('/api/orders');
+      const res = await api.get('/orders');
       setOrders(res.data);
     } catch (e) {
       console.error('Order fetch failed', e);
@@ -845,7 +845,7 @@ function OrderList() {
   const syncTracking = async (orderId: string, supplierOrderId: string) => {
     setSyncing(orderId);
     try {
-      const res = await axios.post('/api/orders/sync-tracking', { orderId, supplierOrderId });
+      const res = await api.post('/orders/sync-tracking', { orderId, supplierOrderId });
       if (res.data.success) {
         await fetchOrders();
       }

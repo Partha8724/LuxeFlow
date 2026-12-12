@@ -58,8 +58,40 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn() && (resource.data.buyerId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && isValidOrder(request.resource.data);
+      // Orders are created only by the server (Admin SDK bypasses these rules),
+      // after it has priced the cart itself. Clients can never write a total.
+      allow create: if false;
       allow update: if isAdmin(); // Only admin/system can update order status
+    }
+
+    // ---------------------------------------------------------
+    // PROFILES (saved shipping address etc.)
+    // ---------------------------------------------------------
+    match /profiles/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // CUSTOMER CHATS (concierge widget <-> seller dashboard)
+    // ---------------------------------------------------------
+    match /customer_chats/{messageId} {
+      function isValidMessage(data) {
+        return data.keys().hasAll(['text', 'senderId', 'participants', 'timestamp']) &&
+               data.text is string && data.text.size() > 0 && data.text.size() <= 2000 &&
+               data.participants is list && data.participants.size() == 2 &&
+               data.timestamp is timestamp;
+      }
+
+      allow read: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow create: if isSignedIn() && isValidMessage(request.resource.data) && (
+        // A customer writing in their own thread (including the automatic welcome message)
+        (request.resource.data.participants[0] == request.auth.uid &&
+          (request.resource.data.senderId == request.auth.uid ||
+           (request.resource.data.senderId == 'SYSTEM_BOT' && request.resource.data.isAI == true))) ||
+        // Staff replying to any thread
+        (isAdmin() && request.resource.data.senderId == 'ADMIN_ID')
+      );
+      allow update, delete: if isAdmin();
     }
   }
 }

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../lib/firebase';
-import { collection, query, where, getDocs, orderBy, Timestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, Timestamp } from 'firebase/firestore';
 import { motion } from 'motion/react';
 import { Package, Truck, Clock, ArrowLeft, Shield, ChevronRight, LogOut, Search } from 'lucide-react';
 import { cn, formatCurrency } from '../lib/utils';
@@ -20,14 +20,14 @@ export default function Orders() {
         return;
       }
       try {
-        // Query by userId (new) or buyerId (old)
-        const q = query(
-          collection(db, 'orders'),
-          where('userId', '==', user.uid),
-          orderBy('timestamp', 'desc')
-        );
+        // Must filter on buyerId: Firestore rules only allow reading your own orders by that field.
+        // Sorting happens here so no composite index is needed.
+        const q = query(collection(db, 'orders'), where('buyerId', '==', user.uid));
         const snapshot = await getDocs(q);
-        const fetchedOrders = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const fetchedOrders = snapshot.docs
+          .map(doc => ({ id: doc.id, ...doc.data() } as any))
+          .filter(o => o.status !== 'PENDING') // abandoned checkouts are not real orders
+          .sort((a, b) => (b.timestamp?.toMillis?.() ?? 0) - (a.timestamp?.toMillis?.() ?? 0));
         setOrders(fetchedOrders);
       } catch (err) {
         console.error("Error fetching orders:", err);

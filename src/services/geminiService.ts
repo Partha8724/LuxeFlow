@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { api } from '../lib/api';
 import { Product } from "../types";
 
 export interface AIRecommendation {
@@ -8,12 +8,13 @@ export interface AIRecommendation {
 
 export async function getRecommendations(
   browsingHistory: string[] | null | undefined,
-  allProducts: Product[]
+  _allProducts?: Product[]
 ): Promise<AIRecommendation | null> {
   if (!browsingHistory || browsingHistory.length === 0) return null;
 
   try {
-    const res = await axios.post('/api/engine/recommendations', { browsingHistory, allProducts });
+    // The server uses its own trusted catalog, so we only send what was viewed.
+    const res = await api.post('/engine/recommendations', { browsingHistory });
     return res.data;
   } catch (err) {
     console.error("Gemini recommendation failed:", err);
