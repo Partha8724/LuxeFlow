@@ -13,7 +13,7 @@ export async function getRecommendations(
   if (!browsingHistory || browsingHistory.length === 0) return null;
 
   try {
-    const res = await axios.post('/api/engine/recommendations', { browsingHistory, allProducts });
+    const res = await axios.post('/api/engine/recommendations', { browsingHistory: browsingHistory.slice(0, 20) });
     return res.data;
   } catch (err) {
     console.error("Gemini recommendation failed:", err);

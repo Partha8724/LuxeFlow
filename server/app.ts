@@ -8,7 +8,7 @@ import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { StoreIntelligenceEngine } from '../src/StoreIntelligenceEngine';
+import { GEMINI_MODEL, StoreIntelligenceEngine } from '../src/StoreIntelligenceEngine';
 
 /**
  * Firebase Admin.
@@ -964,7 +964,25 @@ export function createApp() {
       }
       const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
       const attempt = Array.isArray(order.refunds) ? order.refunds.length + 1 : 1;
-      const refundId = await refundPayment(snap.id, order, amount, reason, attempt);
+
+      // Only one refund at a time per order, so a double click can't refund twice.
+      const locked = await db.runTransaction(async (tx) => {
+        const fresh = (await tx.get(ref)).data();
+        const since = Number(fresh?.refundLockAt) || 0;
+        if (Date.now() - since < 60_000) return false;
+        if ((Number(fresh?.refundedAmount) || 0) !== already) return false;
+        tx.update(ref, { refundLockAt: Date.now() });
+        return true;
+      });
+      if (!locked) return res.status(409).json({ error: 'A refund for this order is already going through. Refresh in a minute.' });
+
+      let refundId: string;
+      try {
+        refundId = await refundPayment(snap.id, order, amount, reason, attempt);
+      } catch (error) {
+        await ref.update({ refundLockAt: FieldValue.delete() }).catch(() => undefined);
+        throw error;
+      }
 
       const full = Math.round((already + amount) * 100) / 100 >= total;
       const restock = req.body.restock === true && full && !order.stockRestored;
@@ -973,6 +991,7 @@ export function createApp() {
         refundedAmount: Math.round((already + amount) * 100) / 100,
         ...(full ? { status: 'REFUNDED' } : {}),
         ...(restock ? { stockRestored: true } : {}),
+        refundLockAt: FieldValue.delete(),
         updatedAt: FieldValue.serverTimestamp(),
       });
       if (restock) await restoreStock(order).catch((e) => console.error('Stock restore failed', e));
@@ -998,7 +1017,9 @@ export function createApp() {
       const order = snap.data();
       if (!snap.exists || !order) return res.status(404).json({ error: 'Order not found.' });
       if (order.status === 'PENDING') return res.status(409).json({ error: 'This order was never paid.' });
-      if (order.status === 'CANCELLED') return res.status(409).json({ error: 'This order is cancelled and can no longer be changed.' });
+      if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+        return res.status(409).json({ error: `This order is ${order.status === 'REFUNDED' ? 'refunded' : 'cancelled'} and can no longer be changed.` });
+      }
 
       const update: Record<string, any> = { status, updatedAt: FieldValue.serverTimestamp() };
       if (status === 'COMPLETED' && order.paymentProvider === 'cod') update.paymentStatus = 'collected';
@@ -1007,14 +1028,14 @@ export function createApp() {
 
       // Cancel at most once, so two clicks can't put the stock back twice.
       if (status === 'CANCELLED') {
-        const cancelled = await db.runTransaction(async (tx) => {
-          const fresh = await tx.get(ref);
-          if (fresh.data()?.status === 'CANCELLED') return false;
+        const result = await db.runTransaction(async (tx) => {
+          const fresh = (await tx.get(ref)).data();
+          if (fresh?.status === 'CANCELLED' || fresh?.status === 'REFUNDED') return 'done';
           tx.update(ref, { ...update, stockRestored: true });
-          return true;
+          return fresh?.stockRestored ? 'cancelled' : 'restock';
         });
-        if (!cancelled) return res.status(409).json({ error: 'This order is already cancelled.' });
-        await restoreStock(order).catch((e) => console.error('Stock restore failed', e));
+        if (result === 'done') return res.status(409).json({ error: 'This order is already cancelled or refunded.' });
+        if (result === 'restock') await restoreStock(order).catch((e) => console.error('Stock restore failed', e));
       } else {
         await ref.update(update);
       }
@@ -1096,7 +1117,7 @@ export function createApp() {
       const { productName, targetMarket = 'UK' } = req.body;
       const ai = getGemini();
       if (!ai) return res.status(503).json({ error: 'AI is not set up yet.' });
-      const model = ai.getGenerativeModel({ model: 'gemini-1.5-flash' });
+      const model = ai.getGenerativeModel({ model: GEMINI_MODEL });
       const prompt = `Write a refined, honest product description for '${productName}' for the ${targetMarket} market in ${targetMarket === 'UK' ? 'British' : 'American'} English. Focus on materials, use and quality. Do not invent certifications, origins or specifications.`;
       const result = await model.generateContent(prompt);
       res.json({ description: result.response.text() });
@@ -1139,7 +1160,22 @@ export function createApp() {
     try {
       const engine = getIntelligenceEngine();
       if (!engine) return res.status(503).json({ error: 'AI is not set up yet.' });
-      res.json(await engine.getRecommendations(req.body.browsingHistory, req.body.allProducts));
+      // Use the live catalog from the database, never one sent by the browser,
+      // and cap what goes to the AI so the endpoint can't run up the bill.
+      const history = (Array.isArray(req.body.browsingHistory) ? req.body.browsingHistory : [])
+        .filter((id: unknown): id is string => typeof id === 'string').map((id: string) => id.slice(0, 100)).slice(0, 20);
+      if (history.length === 0) return res.json({ productIds: [], reasoning: '' });
+      const snap = await db.collection('products').where('status', '==', 'active').limit(60).get();
+      const catalog = snap.docs.map((d) => {
+        const p = d.data();
+        return { id: d.id, name: String(p.name || ''), category: String(p.category || ''), description: String(p.description || '').slice(0, 200) };
+      });
+      const result: any = await engine.getRecommendations(history, catalog);
+      const known = new Set(catalog.map((p) => p.id));
+      res.json({
+        productIds: (Array.isArray(result?.productIds) ? result.productIds : []).filter((id: unknown) => typeof id === 'string' && known.has(id)).slice(0, 3),
+        reasoning: typeof result?.reasoning === 'string' ? result.reasoning.slice(0, 400) : '',
+      });
     } catch (error: any) { res.status(500).json({ error: errorMessage(error) }); }
   });
 
