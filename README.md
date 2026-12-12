@@ -1,20 +1,37 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Luxe Doow
 
-# Run and deploy your AI Studio app
+The Luxe Doow online store: React and Vite on the front, an Express API on the
+back, Firebase for sign-in and data, PayPal for payments, and optional CJ
+Dropshipping for fulfilment. It runs on Vercel.
 
-This contains everything you need to run your app locally.
+## How it fits together
 
-View your app in AI Studio: https://ai.studio/apps/cbb52f31-19b1-449f-aa78-f135a07122e7
+- **Storefront** (`src/`): shop, product pages, reviews, saved items, bag,
+  checkout, order history and order tracking.
+- **API** (`server/app.ts`): checkout, payments, order updates, emails and admin
+  tools. On Vercel it runs from `api/index.ts`; locally from `server.ts`.
+- **Prices are checked on the server.** The browser only sends product IDs and
+  quantities; the server reads prices from Firestore, captures the PayPal
+  payment, checks the amount and lowers stock.
+- **Store admin** (`/admin`): sales overview, orders, products, suppliers and
+  customer messages. Only accounts with `role: "ADMIN"` in `users/{uid}` can open it.
 
-## Run Locally
+## Set up
 
-**Prerequisites:**  Node.js
+1. Copy `.env.example` to `.env` and fill it in. Add the same values in Vercel.
+2. In Firebase:
+   - Deploy the rules and indexes: `firebase deploy --only firestore`.
+   - Authentication > Settings > Authorized domains: add your Vercel domain.
+   - Sign in on the site once, then in Firestore set `users/<your uid>.role` to `ADMIN`.
+   - For order emails, install the **Trigger Email from Firestore** extension
+     and point it at the `mail` collection and your SMTP provider.
+3. Open `/admin` > Products and add your products. New products start hidden.
 
+## Run locally
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```
+npm install
+npm run dev
+```
+
+`npm run build` builds the site and the server; `npm run lint` type-checks.

@@ -3,8 +3,11 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { Product } from '../types';
 
-/** Live product catalogue from the Firestore "products" collection. */
-export function useProducts() {
+/**
+ * Live product catalogue from the Firestore "products" collection.
+ * Draft products are hidden from customers; the admin passes includeDrafts.
+ */
+export function useProducts({ includeDrafts = false }: { includeDrafts?: boolean } = {}) {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +26,7 @@ export function useProducts() {
             currency: data.currency === 'USD' ? 'USD' : 'GBP',
             images: Array.isArray(data.images) ? data.images : [],
             category: data.category || 'Other',
-            status: data.status === 'out_of_stock' || data.stock === 0 ? 'out_of_stock' : 'active',
+            status: data.status === 'draft' ? 'draft' : data.status === 'out_of_stock' || data.stock === 0 ? 'out_of_stock' : 'active',
             supplier: data.supplier || 'Direct',
             supplierId: data.supplierId,
             externalId: data.externalId,
@@ -31,8 +34,9 @@ export function useProducts() {
             createdAt: data.createdAt,
           } as Product;
         });
-        list.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
-        setProducts(list);
+        const visible = includeDrafts ? list : list.filter((p) => p.status !== 'draft');
+        visible.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
+        setProducts(visible);
         setLoading(false);
       },
       (err) => {
@@ -42,7 +46,7 @@ export function useProducts() {
       },
     );
     return unsubscribe;
-  }, []);
+  }, [includeDrafts]);
 
   return { products, loading, error };
 }
