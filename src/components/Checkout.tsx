@@ -7,7 +7,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { api, apiError } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
-import { useCart } from '../contexts/CartContext';
+import { useCart, unitPrice, lineName } from '../contexts/CartContext';
 import { cn, formatCurrency } from '../lib/utils';
 import { ShippingAddress } from '../types';
 
@@ -135,7 +135,7 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
 
   const set = (key: keyof ShippingAddress) => (v: string) => setAddress((a) => ({ ...a, [key]: v }));
 
-  const items = () => cart.map((i) => ({ productId: i.product.id, quantity: i.quantity }));
+  const items = () => cart.map((i) => ({ productId: i.product.id, variantId: i.variant?.id, quantity: i.quantity }));
 
   // Remember the address for next time.
   const rememberAddress = () => {
@@ -352,15 +352,15 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
           <h3 className="text-xs uppercase tracking-[0.3em] text-gray-400 mb-6">Your bag</h3>
           <ul className="space-y-5 mb-8">
             {cart.map((item) => (
-              <li key={item.product.id} className="flex gap-4 items-center">
+              <li key={item.key} className="flex gap-4 items-center">
                 <div className="w-16 h-16 rounded-xl overflow-hidden bg-white/5 shrink-0">
                   {item.product.images[0] && <img src={item.product.images[0]} alt={item.product.name} className="w-full h-full object-cover" />}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm text-white truncate">{item.product.name}</p>
+                  <p className="text-sm text-white truncate">{lineName(item)}</p>
                   <p className="text-xs text-gray-500">Qty {item.quantity}</p>
                 </div>
-                <span className="text-sm text-white">{formatCurrency(item.product.price * item.quantity, item.product.currency)}</span>
+                <span className="text-sm text-white">{formatCurrency(unitPrice(item) * item.quantity, item.product.currency)}</span>
               </li>
             ))}
           </ul>

@@ -174,6 +174,8 @@ const validIndianMobile = (phone?: string) => /^(\+?91|0)?[6-9][0-9]{9}$/.test((
 
 interface CartLine {
   productId: string;
+  /** The chosen option, when the product has options. */
+  variantId: string | null;
   name: string;
   price: number;
   quantity: number;
@@ -196,11 +198,17 @@ async function priceCart(items: unknown): Promise<PricedCart> {
   const lines: CartLine[] = [];
   let currency: string | null = null;
 
-  for (const item of items as { productId: string; quantity: number }[]) {
+  // The same product and option may only appear once, so stock checks add up.
+  const seen = new Set<string>();
+  for (const item of items as { productId: string; variantId?: string; quantity: number }[]) {
     const quantity = Math.floor(Number(item?.quantity));
     if (!item?.productId || !Number.isFinite(quantity) || quantity < 1 || quantity > 20) {
       return { ok: false, status: 400, error: 'Invalid quantity in your bag.' };
     }
+    const lineId = `${item.productId}::${item.variantId || ''}`;
+    if (seen.has(lineId)) return { ok: false, status: 400, error: 'Your bag lists the same item twice. Please refresh the page.' };
+    seen.add(lineId);
+
     const snap = await db.collection('products').doc(String(item.productId)).get();
     const product = snap.data();
     if (!snap.exists || !product || product.status === 'out_of_stock' || product.status === 'draft') {
@@ -209,17 +217,31 @@ async function priceCart(items: unknown): Promise<PricedCart> {
     if (typeof product.stock === 'number' && product.stock < quantity) {
       return { ok: false, status: 409, error: `Only ${product.stock} of ${product.name} left.` };
     }
+
+    // Products with options must be bought as one of those options.
+    const variants: any[] = Array.isArray(product.variants) ? product.variants : [];
+    let variant: any = null;
+    if (variants.length > 0) {
+      variant = variants.find((v) => v?.id === item.variantId) || null;
+      if (!variant) return { ok: false, status: 409, error: `Choose an option for ${product.name} again; the one in your bag is no longer sold.` };
+      if (typeof variant.stock === 'number' && variant.stock < quantity) {
+        return { ok: false, status: 409, error: variant.stock === 0 ? `${product.name} (${variant.name}) is sold out.` : `Only ${variant.stock} of ${product.name} (${variant.name}) left.` };
+      }
+    }
+
     if (currency && product.currency !== currency) {
       return { ok: false, status: 400, error: 'Items in different currencies must be bought separately.' };
     }
     currency = product.currency;
+    const price = variant && Number(variant.price) > 0 ? Number(variant.price) : Number(product.price);
     lines.push({
       productId: snap.id,
-      name: product.name,
-      price: Number(product.price),
+      variantId: variant ? String(variant.id) : null,
+      name: variant ? `${product.name} (${variant.name})` : product.name,
+      price,
       quantity,
       image: product.images?.[0] || '',
-      externalId: product.externalId || null,
+      externalId: (variant && variant.externalId) || product.externalId || null,
     });
   }
 
@@ -284,6 +306,7 @@ const STATUS_EMAIL: Record<string, { subject: string; intro: string }> = {
   SHIPPED: { subject: 'Your order is on its way', intro: 'Good news: your order has been sent.' },
   COMPLETED: { subject: 'Your order has been delivered', intro: 'Your order is marked as delivered. We hope you enjoy it.' },
   CANCELLED: { subject: 'Your order has been cancelled', intro: 'Your order has been cancelled. If you were charged, the refund goes back to your original payment method.' },
+  REFUNDED: { subject: 'Your refund is on its way', intro: 'We have refunded your order to your original payment method. Banks usually show it within 5 to 7 working days.' },
 };
 
 async function emailOrderStatus(orderId: string, order: any, status: string) {
@@ -312,17 +335,83 @@ async function emailStoreOwnerNewOrder(orderId: string, order: any) {
 }
 
 /** Puts the items of a cancelled order back into stock, where the product tracks it. */
+/**
+ * Changes stock for one order line, on the product and on its option when
+ * either tracks stock. delta is negative when selling, positive when restoring.
+ */
+async function adjustStock(item: any, delta: number) {
+  const ref = db.collection('products').doc(item.productId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const data = snap.data();
+    if (!data) return;
+    const update: Record<string, any> = {};
+    if (typeof data.stock === 'number') {
+      const next = Math.max(0, data.stock + delta);
+      update.stock = next;
+      if (next === 0 && delta < 0) update.status = 'out_of_stock';
+      if (next > 0 && delta > 0 && data.status === 'out_of_stock') update.status = 'active';
+    }
+    if (item.variantId && Array.isArray(data.variants)) {
+      let changed = false;
+      const variants = data.variants.map((v: any) => {
+        if (v?.id !== item.variantId || typeof v.stock !== 'number') return v;
+        changed = true;
+        return { ...v, stock: Math.max(0, v.stock + delta) };
+      });
+      if (changed) update.variants = variants;
+    }
+    if (Object.keys(update).length) tx.update(ref, update);
+  });
+}
+
 async function restoreStock(order: any) {
-  await Promise.all((order.items || []).map(async (item: any) => {
-    const ref = db.collection('products').doc(item.productId);
-    await db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      const data = snap.data();
-      if (typeof data?.stock === 'number') {
-        tx.update(ref, { stock: data.stock + item.quantity, ...(data.status === 'out_of_stock' ? { status: 'active' } : {}) });
-      }
+  await Promise.all((order.items || []).map((item: any) => adjustStock(item, item.quantity)));
+}
+
+
+/**
+ * Asks CJ for the tracking number of one order and, when there is one, marks
+ * the order as shipped and emails the customer. Returns the tracking number.
+ */
+async function syncOrderTracking(orderId: string, supplierOrderId: string, token: string): Promise<string | null> {
+  const response = await axios.get(`${CJ_API_URL}/order/tail/query?orderId=${encodeURIComponent(supplierOrderId)}`, {
+    headers: { 'CJ-Access-Token': token },
+    timeout: 15_000,
+  });
+  const trackingNumber = response.data?.success ? response.data.data?.trackingNumber : null;
+  if (!trackingNumber) return null;
+  const ref = db.collection('orders').doc(orderId);
+  const before = (await ref.get()).data();
+  await ref.update({ trackingNumber, status: 'SHIPPED', updatedAt: FieldValue.serverTimestamp() });
+  if (before && before.status !== 'SHIPPED') {
+    await emailOrderStatus(orderId, { ...before, trackingNumber }, 'SHIPPED');
+  }
+  return trackingNumber;
+}
+
+/** Sends money back through the provider the customer paid with. Returns the provider's refund id. */
+async function refundPayment(orderId: string, order: any, amount: number, reason: string, attempt: number): Promise<string> {
+  if (order.paymentProvider === 'razorpay') {
+    const res = await razorpay().post(`/payments/${encodeURIComponent(order.paymentId)}/refund`, {
+      amount: Math.round(amount * 100),
+      speed: 'normal',
+      notes: { order: orderId, reason: reason.slice(0, 200) },
     });
-  }));
+    return res.data.id;
+  }
+  if (order.paymentProvider === 'paypal') {
+    const token = await getPayPalAccessToken();
+    const res = await axios.post(`${PAYPAL_API}/v2/payments/captures/${encodeURIComponent(order.paymentId)}/refund`, {
+      amount: { value: amount.toFixed(2), currency_code: order.currency },
+      ...(reason ? { note_to_payer: reason.slice(0, 255) } : {}),
+    }, {
+      // Same id for the same refund attempt, so a double click can't refund twice.
+      headers: { Authorization: `Bearer ${token}`, 'PayPal-Request-Id': `refund-${orderId}-${attempt}` },
+    });
+    return res.data.id;
+  }
+  throw Object.assign(new Error('Cash on delivery orders are refunded by you directly. Mark the order cancelled instead.'), { status: 400 });
 }
 
 /**
@@ -333,18 +422,9 @@ async function afterOrderPlaced(orderId: string, order: any, { sendToSupplier }:
   const orderRef = db.collection('orders').doc(orderId);
   await Promise.all([emailOrderStatus(orderId, order, order.status), emailStoreOwnerNewOrder(orderId, order)]);
 
-  // Reduce stock where the product tracks it.
-  await Promise.all((order.items || []).map(async (item: any) => {
-    const ref = db.collection('products').doc(item.productId);
-    await db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      const stock = snap.data()?.stock;
-      if (typeof stock === 'number') {
-        const next = Math.max(0, stock - item.quantity);
-        tx.update(ref, { stock: next, ...(next === 0 ? { status: 'out_of_stock' } : {}) });
-      }
-    });
-  })).catch((e) => console.error('Stock update failed', e));
+  // Reduce stock where the product or option tracks it.
+  await Promise.all((order.items || []).map((item: any) => adjustStock(item, -item.quantity)))
+    .catch((e) => console.error('Stock update failed', e));
 
   if (!sendToSupplier) return;
   const cjToken = await getActiveCJToken();
@@ -823,31 +903,85 @@ export function createApp() {
   app.post('/api/orders/sync-tracking', requireAdmin, async (req, res) => {
     try {
       const { orderId, supplierOrderId } = req.body;
-      if (!supplierOrderId) return res.status(400).json({ error: 'Supplier order ID required' });
+      if (!supplierOrderId || !orderId) return res.status(400).json({ error: 'Order and supplier order ID required.' });
       const token = await getActiveCJToken();
       if (!token) return res.status(503).json({ error: 'CJ Dropshipping is not connected.' });
-      const response = await axios.get(`${CJ_API_URL}/order/tail/query?orderId=${encodeURIComponent(supplierOrderId)}`, {
-        headers: { 'CJ-Access-Token': token },
-      });
-      if (response.data.success && response.data.data?.trackingNumber) {
-        const ref = db.collection('orders').doc(String(orderId));
-        const before = (await ref.get()).data();
-        await ref.update({
-          trackingNumber: response.data.data.trackingNumber,
-          status: 'SHIPPED',
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        if (before && before.status !== 'SHIPPED') {
-          await emailOrderStatus(String(orderId), { ...before, trackingNumber: response.data.data.trackingNumber }, 'SHIPPED');
-        }
-        return res.json({ success: true, tracking: response.data.data.trackingNumber });
-      }
+      const tracking = await syncOrderTracking(String(orderId), String(supplierOrderId), token);
+      if (tracking) return res.json({ success: true, tracking });
       res.json({ success: false, message: 'Tracking not available yet' });
     } catch (error: any) {
       res.status(500).json({ error: errorMessage(error) });
     }
   });
 
+  // Daily job (see vercel.json "crons"): fetches tracking for every order CJ is preparing.
+  // Vercel sends "Authorization: Bearer <CRON_SECRET>"; nothing else may call it.
+  app.get('/api/cron/sync-tracking', async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'Not allowed.' });
+    try {
+      const token = await getActiveCJToken();
+      if (!token) return res.json({ checked: 0, shipped: 0, note: 'CJ is not connected.' });
+      const snap = await db.collection('orders').where('status', '==', 'PROCESSING').limit(100).get();
+      let checked = 0;
+      let shipped = 0;
+      for (const d of snap.docs) {
+        const supplierOrderId = d.data().supplierOrderId;
+        if (!supplierOrderId) continue;
+        checked++;
+        try {
+          if (await syncOrderTracking(d.id, supplierOrderId, token)) shipped++;
+        } catch (e) {
+          console.error('Tracking check failed for', d.id, errorMessage(e));
+        }
+      }
+      res.json({ checked, shipped });
+    } catch (error: any) {
+      res.status(500).json({ error: errorMessage(error) });
+    }
+  });
+
+  // Refund all or part of a paid order through Razorpay or PayPal.
+  app.post('/api/orders/:id/refund', requireAdmin, async (req, res) => {
+    try {
+      const ref = db.collection('orders').doc(String(req.params.id));
+      const snap = await ref.get();
+      const order = snap.data();
+      if (!snap.exists || !order) return res.status(404).json({ error: 'Order not found.' });
+      if (order.paymentProvider === 'cod') {
+        return res.status(400).json({ error: 'Cash on delivery orders are refunded by you directly. Mark the order cancelled instead.' });
+      }
+      if (!order.paymentId || !order.paidAt) {
+        return res.status(409).json({ error: 'This order was never paid online, so there is nothing to refund.' });
+      }
+      const total = Number(order.total) || 0;
+      const already = Number(order.refundedAmount) || 0;
+      const remaining = Math.round((total - already) * 100) / 100;
+      if (remaining <= 0) return res.status(409).json({ error: 'This order has already been refunded in full.' });
+      const amount = req.body.amount == null || req.body.amount === '' ? remaining : Math.round(Number(req.body.amount) * 100) / 100;
+      if (!Number.isFinite(amount) || amount <= 0 || amount > remaining) {
+        return res.status(400).json({ error: `Enter an amount above 0 and no more than ${money(remaining, order.currency)}.` });
+      }
+      const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+      const attempt = Array.isArray(order.refunds) ? order.refunds.length + 1 : 1;
+      const refundId = await refundPayment(snap.id, order, amount, reason, attempt);
+
+      const full = Math.round((already + amount) * 100) / 100 >= total;
+      const restock = req.body.restock === true && full && !order.stockRestored;
+      await ref.update({
+        refunds: FieldValue.arrayUnion({ id: refundId, amount, reason: reason || null, at: new Date().toISOString() }),
+        refundedAmount: Math.round((already + amount) * 100) / 100,
+        ...(full ? { status: 'REFUNDED' } : {}),
+        ...(restock ? { stockRestored: true } : {}),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (restock) await restoreStock(order).catch((e) => console.error('Stock restore failed', e));
+      await emailOrderStatus(snap.id, { ...order, total: amount }, 'REFUNDED');
+      res.json({ success: true, refundId, refunded: amount, full });
+    } catch (error: any) {
+      res.status(error.status || 500).json({ error: errorMessage(error) });
+    }
+  });
 
   // Store team updates an order by hand (for products you send yourself).
   app.post('/api/orders/:id/status', requireAdmin, async (req, res) => {
@@ -889,6 +1023,20 @@ export function createApp() {
         await emailOrderStatus(snap.id, { ...order, ...update }, status);
       }
       res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: errorMessage(error) });
+    }
+  });
+
+  // ------------------------------------------------------ ADMIN: STUDIO
+  // Gives the owner account an "admin" flag on its sign-in token, so Firebase
+  // Storage lets it upload product photos. Called each time the Studio opens.
+  app.post('/api/admin/claims', requireAdmin, async (req: AuthedRequest, res) => {
+    try {
+      const user = await getAuth().getUser(req.user!.uid);
+      const updated = user.customClaims?.admin !== true;
+      if (updated) await getAuth().setCustomUserClaims(user.uid, { ...(user.customClaims || {}), admin: true });
+      res.json({ success: true, refreshToken: updated });
     } catch (error: any) {
       res.status(500).json({ error: errorMessage(error) });
     }

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Trash2, ShieldCheck, ArrowRight, ShoppingBag, Minus, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useCart } from '../contexts/CartContext';
+import { useCart, unitPrice, lineName } from '../contexts/CartContext';
 import { formatCurrency } from '../lib/utils';
 import Checkout from './Checkout';
 
@@ -33,7 +33,7 @@ export function MiniCart() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 32, stiffness: 300 }}
-              className="fixed top-0 right-0 h-full w-full sm:w-[460px] bg-[#0b0b0b] border-l border-white/10 z-[100] flex flex-col"
+              className="fixed top-0 right-0 h-full w-full sm:w-[460px] bg-graphite-2 border-l border-white/10 z-[100] flex flex-col"
               aria-label="Shopping bag"
             >
               <div className="flex items-center justify-between px-8 py-7 border-b border-white/[0.06]">
@@ -54,24 +54,24 @@ export function MiniCart() {
                   </div>
                 ) : (
                   cart.map((item) => (
-                    <div key={item.product.id} className="flex gap-5">
+                    <div key={item.key} className="flex gap-5">
                       <Link to={`/product/${item.product.id}`} onClick={toggleCart} className="w-24 h-28 rounded-xl overflow-hidden bg-white/[0.03] shrink-0">
                         {item.product.images[0] && <img src={item.product.images[0]} alt={item.product.name} className="w-full h-full object-cover" />}
                       </Link>
                       <div className="flex-1 flex flex-col justify-between py-1">
                         <div className="flex justify-between items-start gap-3">
-                          <h3 className="text-base text-white leading-snug">{item.product.name}</h3>
-                          <button onClick={() => removeFromCart(item.product.id)} aria-label={`Remove ${item.product.name}`} className="text-gray-600 hover:text-red-400 transition-colors p-1">
+                          <h3 className="text-base text-white leading-snug">{lineName(item)}</h3>
+                          <button onClick={() => removeFromCart(item.key)} aria-label={`Remove ${item.product.name}`} className="text-gray-600 hover:text-red-400 transition-colors p-1">
                             <Trash2 size={15} />
                           </button>
                         </div>
                         <div className="flex items-end justify-between">
                           <div className="flex items-center gap-1 rounded-full border border-white/10">
-                            <button onClick={() => updateQuantity(item.product.id, item.quantity - 1)} aria-label="Decrease quantity" className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white"><Minus size={13} /></button>
+                            <button onClick={() => updateQuantity(item.key, item.quantity - 1)} aria-label="Decrease quantity" className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white"><Minus size={13} /></button>
                             <span className="w-6 text-center text-sm">{item.quantity}</span>
-                            <button onClick={() => updateQuantity(item.product.id, item.quantity + 1)} aria-label="Increase quantity" className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white"><Plus size={13} /></button>
+                            <button onClick={() => updateQuantity(item.key, item.quantity + 1)} aria-label="Increase quantity" className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white"><Plus size={13} /></button>
                           </div>
-                          <span className="text-base text-white">{formatCurrency(item.product.price * item.quantity, item.product.currency)}</span>
+                          <span className="text-base text-white">{formatCurrency(unitPrice(item) * item.quantity, item.product.currency)}</span>
                         </div>
                       </div>
                     </div>

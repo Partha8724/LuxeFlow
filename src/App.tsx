@@ -1,23 +1,33 @@
 import { BrowserRouter as Router, Routes, Route, Link, NavLink, Navigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShoppingBag, Menu, X, LogOut, AlertCircle, Heart, User as UserIcon } from 'lucide-react';
-import { useState, useEffect, type ReactElement } from 'react';
+import { useState, useEffect, lazy, Suspense, type ReactElement } from 'react';
 
 import Landing from './pages/Landing';
-import Shop from './pages/Shop';
-import ProductDetail from './pages/ProductDetail';
-import Saved from './pages/Saved';
-import SellerDashboard from './pages/SellerDashboard';
-import Orders from './pages/Orders';
-import About from './pages/About';
-import Auth from './pages/Auth';
-import Profile from './pages/Profile';
-import Track from './pages/Track';
+// Every page except the home page loads when first visited, so the first load is light.
+const Shop = lazy(() => import('./pages/Shop'));
+const ProductDetail = lazy(() => import('./pages/ProductDetail'));
+const Saved = lazy(() => import('./pages/Saved'));
+const SellerDashboard = lazy(() => import('./pages/SellerDashboard'));
+const Orders = lazy(() => import('./pages/Orders'));
+const About = lazy(() => import('./pages/About'));
+const Auth = lazy(() => import('./pages/Auth'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Track = lazy(() => import('./pages/Track'));
+
+function PageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center" role="status" aria-label="Loading">
+      <div className="w-10 h-10 border-2 border-luxury-gold/20 border-t-luxury-gold rounded-full animate-spin" />
+    </div>
+  );
+}
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
 import { WishlistProvider, useWishlist } from './contexts/WishlistContext';
 import { MiniCart } from './components/MiniCart';
 import ChatWidget from './components/ChatWidget';
+import { SmoothScroll, ScrollProgress } from './components/motion/SmoothScroll';
 import { cn } from './lib/utils';
 
 function AuthErrorNotification() {
@@ -46,11 +56,6 @@ function AuthErrorNotification() {
   );
 }
 
-function ScrollToTop() {
-  const { pathname } = useLocation();
-  useEffect(() => window.scrollTo(0, 0), [pathname]);
-  return null;
-}
 
 const NAV_LINKS = [
   { to: '/shop', label: 'Shop' },
@@ -80,11 +85,11 @@ function Navbar() {
   const linkClass = ({ isActive }: { isActive: boolean }) => cn('transition-colors', isActive ? 'text-white' : 'text-gray-400 hover:text-white');
 
   return (
-    <nav className={cn('fixed top-0 left-0 right-0 z-50 transition-all duration-500', solid ? 'h-16 bg-black/70 backdrop-blur-xl border-b border-white/[0.06]' : 'h-20 bg-transparent')}>
+    <nav className={cn('fixed top-0 left-0 right-0 z-50 transition-all duration-500', solid ? 'h-16 bg-luxury-black/80 backdrop-blur-xl border-b border-white/[0.06]' : 'h-20 bg-transparent')}>
       <div className="max-w-[1400px] mx-auto px-6 md:px-12 h-full flex items-center justify-between">
         <div className="flex items-center gap-12">
-          <Link to="/" className="text-xl font-display font-medium tracking-tight">
-            LUXE<span className="text-luxury-gold italic">DOOW</span>
+          <Link to="/" aria-label="Luxe Doow home" className="text-xl font-display font-bold tracking-[-0.03em]">
+            Luxe<span className="text-luxury-gold">doow</span>
           </Link>
           <div className="hidden md:flex items-center gap-8 text-sm">
             {NAV_LINKS.map((l) => <NavLink key={l.to} to={l.to} className={linkClass}>{l.label}</NavLink>)}
@@ -160,7 +165,7 @@ function Footer() {
     <footer className="py-20 border-t border-white/5 px-6 md:px-12">
       <div className="max-w-[1400px] mx-auto grid grid-cols-1 md:grid-cols-4 gap-12">
         <div className="md:col-span-2 space-y-4">
-          <h2 className="text-xl font-display tracking-tight">LUXE<span className="text-luxury-gold">DOOW</span></h2>
+          <h2 className="text-xl font-display font-bold tracking-[-0.03em]">Luxe<span className="text-luxury-gold">doow</span></h2>
           <p className="max-w-sm text-gray-500 text-sm leading-relaxed">A small collection of premium pieces, with secure checkout and order tracking.</p>
         </div>
         <div className="space-y-4">
@@ -193,13 +198,15 @@ export default function App() {
       <WishlistProvider>
         <CartProvider>
           <Router>
-            <ScrollToTop />
+            <SmoothScroll />
+            <ScrollProgress />
             <div className="min-h-screen bg-luxury-black text-white selection:bg-luxury-gold/30 selection:text-white antialiased">
               <Navbar />
               <MiniCart />
               <ChatWidget />
               <AuthErrorNotification />
               <main>
+                <Suspense fallback={<PageLoader />}>
                 <Routes>
                   <Route path="/" element={<Landing />} />
                   <Route path="/shop" element={<Shop />} />
@@ -218,6 +225,7 @@ export default function App() {
                   <Route path="/influencers" element={<Navigate to="/about" replace />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
+                </Suspense>
               </main>
               <Footer />
             </div>
