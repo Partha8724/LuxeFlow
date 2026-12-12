@@ -38,7 +38,7 @@ export default function Landing() {
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-              className="font-display font-bold text-luxury-white text-[13vw] md:text-[5.6rem] leading-[0.92] tracking-[-0.04em]"
+              className="font-display font-bold text-luxury-white text-[13vw] md:text-[5rem] xl:text-[5.6rem] leading-[0.92] tracking-[-0.04em]"
             >
               Objects worth keeping
             </motion.h1>

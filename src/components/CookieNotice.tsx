@@ -21,13 +21,13 @@ export function CookieNotice() {
   };
 
   return (
-    <div role="region" aria-label="Cookie notice" className="fixed bottom-4 left-4 right-4 sm:right-auto sm:max-w-sm z-[150] bg-[#0a0a0a] border border-white/10 p-5 shadow-2xl">
-      <p className="text-xs text-gray-400 leading-relaxed">
+    <div role="region" aria-label="Cookie notice" className="fixed bottom-0 inset-x-0 z-[150] bg-luxury-black/95 backdrop-blur border-t border-luxury-white/10 px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-center gap-3 sm:gap-6">
+      <p className="text-xs text-luxury-white/60 leading-relaxed">
         We only use essential storage to keep you signed in, remember your basket and process payments. No tracking or ad cookies.{' '}
         <Link to="/privacy" className="text-luxury-gold underline">Privacy policy</Link>
       </p>
-      <button onClick={dismiss} className="mt-4 px-5 py-2 border border-white/10 text-[10px] uppercase tracking-widest hover:bg-white hover:text-black transition-all">
-        OK
+      <button onClick={dismiss} className="self-start sm:self-auto px-4 py-1.5 border border-luxury-white/20 text-xs text-luxury-white hover:bg-luxury-white hover:text-luxury-black transition-colors">
+        Got it
       </button>
     </div>
   );

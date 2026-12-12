@@ -62,45 +62,9 @@ export function VitrineRing({ products, intro }: { products: Product[]; intro: R
   const radius = Math.round((cardW / 2) / Math.tan(Math.PI / n) * (compact ? 1.35 : 1.55));
   const active = products[front];
 
-  return (
-    <section ref={sectionRef} style={{ height: `${100 + n * (compact ? 55 : 70)}vh` }} className="relative">
-      <div className="sticky top-0 h-screen overflow-hidden">
-        {/* Gallery lighting: one warm spotlight from above, darkness at the edges */}
-        <div aria-hidden className="absolute inset-0 pointer-events-none">
-          <div className="absolute left-1/2 -translate-x-1/2 top-0 w-[900px] max-w-[160vw] h-[85vh]"
-               style={{ background: 'conic-gradient(from 180deg at 50% 0%, transparent 160deg, rgb(255 243 214 / 0.10) 172deg, rgb(255 243 214 / 0.16) 180deg, rgb(255 243 214 / 0.10) 188deg, transparent 200deg)' }} />
-          <div className="absolute inset-x-0 bottom-0 h-[38vh]"
-               style={{ background: 'radial-gradient(ellipse 50% 60% at 50% 15%, rgb(255 243 214 / 0.07), transparent 70%), linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.5))' }} />
-          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 40%, rgb(0 0 0 / 0.6) 100%)' }} />
-        </div>
-
-        <div className="relative z-10 h-full max-w-[1400px] mx-auto px-6 md:px-12 pt-28 md:pt-32 flex flex-col">
-          {intro}
-
-          {/* The ring */}
-          <div className="relative flex-1 min-h-0 flex items-center justify-center" style={{ perspective: compact ? 900 : 1500 }}>
-            <motion.div
-              className="relative"
-              style={{ width: cardW, height: cardW * 1.25, transformStyle: 'preserve-3d', rotateX: tilt, rotateY: rotation }}
-            >
-              {products.map((p, i) => (
-                <RingCase
-                  key={p.id}
-                  product={p}
-                  angle={i * step}
-                  radius={radius}
-                  rotation={rotation}
-                  width={cardW}
-                  isFront={i === front}
-                  onSelect={() => goTo(i)}
-                />
-              ))}
-            </motion.div>
-          </div>
-
-          {/* Caption for the case in the spotlight */}
-          <div className="relative pb-8 md:pb-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
-            <div aria-live="polite" className="min-h-[92px]">
+  const captionBlock = (
+          <div className="flex flex-col gap-5">
+            <div aria-live="polite" className="min-h-[64px] md:min-h-[92px]">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={active.id}
@@ -110,8 +74,8 @@ export function VitrineRing({ products, intro }: { products: Product[]; intro: R
                   transition={{ duration: 0.35 }}
                 >
                   <p className="text-sm text-luxury-gold">{active.category}</p>
-                  <h2 className="text-3xl md:text-5xl font-display font-semibold text-luxury-white mt-1">{active.name}</h2>
-                  <p className="mt-2 text-sm text-luxury-white/60 max-w-md line-clamp-1">{active.description}</p>
+                  <h2 className="text-2xl md:text-5xl font-display font-semibold text-luxury-white mt-1">{active.name}</h2>
+                  <p className="hidden md:block mt-2 text-sm text-luxury-white/60 max-w-md line-clamp-1">{active.description}</p>
                 </motion.div>
               </AnimatePresence>
             </div>
@@ -135,6 +99,49 @@ export function VitrineRing({ products, intro }: { products: Product[]; intro: R
               </div>
             </div>
           </div>
+  );
+
+  return (
+    <section ref={sectionRef} style={{ height: `${100 + n * (compact ? 55 : 70)}vh` }} className="relative">
+      <div className="sticky top-0 h-screen overflow-hidden">
+        {/* Gallery lighting: one warm spotlight from above, darkness at the edges */}
+        <div aria-hidden className="absolute inset-0 pointer-events-none">
+          <div className="absolute left-1/2 -translate-x-1/2 top-0 w-[900px] max-w-[160vw] h-[85vh]"
+               style={{ background: 'conic-gradient(from 180deg at 50% 0%, transparent 160deg, rgb(255 243 214 / 0.10) 172deg, rgb(255 243 214 / 0.16) 180deg, rgb(255 243 214 / 0.10) 188deg, transparent 200deg)' }} />
+          <div className="absolute inset-x-0 bottom-0 h-[38vh]"
+               style={{ background: 'radial-gradient(ellipse 50% 60% at 50% 15%, rgb(255 243 214 / 0.07), transparent 70%), linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.5))' }} />
+          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 40%, rgb(0 0 0 / 0.6) 100%)' }} />
+        </div>
+
+        <div className="relative z-10 h-full max-w-[1400px] mx-auto px-6 md:px-12 pt-24 md:pt-28 grid grid-rows-[auto_1fr_auto] lg:grid-rows-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-8">
+          {/* Left column on desktop: intro on top, caption at the bottom */}
+          <div className="lg:flex lg:flex-col lg:justify-between lg:pb-14 lg:pt-6">
+            {intro}
+            <div className="hidden lg:block">{captionBlock}</div>
+          </div>
+
+          {/* The ring */}
+          <div className="relative flex-1 min-h-0 flex items-center justify-center" style={{ perspective: compact ? 900 : 1500 }}>
+            <motion.div
+              className="relative"
+              style={{ width: cardW, height: cardW * 1.25, transformStyle: 'preserve-3d', rotateX: tilt, rotateY: rotation }}
+            >
+              {products.map((p, i) => (
+                <RingCase
+                  key={p.id}
+                  product={p}
+                  angle={i * step}
+                  radius={radius}
+                  rotation={rotation}
+                  width={cardW}
+                  isFront={i === front}
+                  onSelect={() => goTo(i)}
+                />
+              ))}
+            </motion.div>
+          </div>
+
+          <div className="lg:hidden pb-6">{captionBlock}</div>
         </div>
       </div>
     </section>
