@@ -234,7 +234,7 @@ export function createApp() {
   // A real check of every service the store depends on, for the admin panel.
   // It returns yes/no answers and short notes only, never keys.
   app.get('/api/admin/status', requireAdmin, async (_req, res) => {
-    const checks: { id: string; label: string; ok: boolean; note: string }[] = [];
+    const checks: { id: string; label: string; ok: boolean; pending?: boolean; note: string }[] = [];
 
     checks.push({
       id: 'firebaseAdmin',
@@ -265,7 +265,8 @@ export function createApp() {
     try {
       const mail = await db.collection('mail').orderBy('createdAt', 'desc').limit(5).get();
       if (mail.empty) {
-        checks.push({ id: 'email', label: 'Order emails', ok: false, note: 'No emails sent yet. Install the Trigger Email from Firestore extension so they go out.' });
+        // Nothing has been queued yet, so there is nothing to judge delivery by.
+        checks.push({ id: 'email', label: 'Order emails', ok: false, pending: true, note: 'Not tested yet: no emails have been sent. If the Trigger Email from Firestore extension is installed, this turns green after the first order.' });
       } else {
         const states = mail.docs.map((d) => d.data().delivery?.state).filter(Boolean);
         const sent = states.some((s) => s === 'SUCCESS');
@@ -284,8 +285,26 @@ export function createApp() {
     checks.push({ id: 'owner', label: 'New-order alerts to you', ok: Boolean(process.env.STORE_OWNER_EMAIL), note: process.env.STORE_OWNER_EMAIL ? 'On.' : 'Add STORE_OWNER_EMAIL in Vercel to get an email for each order.' });
     checks.push({ id: 'site', label: 'Store address in emails', ok: Boolean(process.env.SITE_URL), note: process.env.SITE_URL ? 'Tracking links in emails point to your store.' : 'Add SITE_URL in Vercel so emails include a tracking link.' });
 
+    // A saved token can expire or be revoked, so ask CJ whether it still works.
     const cj = await getActiveCJToken().catch(() => undefined);
-    checks.push({ id: 'cj', label: 'CJ Dropshipping (optional)', ok: Boolean(cj), note: cj ? 'Connected.' : 'Not connected. Only needed if CJ sends your products.' });
+    if (!cj) {
+      checks.push({ id: 'cj', label: 'CJ Dropshipping (optional)', ok: false, note: 'Not connected. Only needed if CJ sends your products.' });
+    } else {
+      let cjWorks: boolean | undefined;
+      try {
+        const r = await axios.get(`${CJ_API_URL}/product/list?pageNum=1&pageSize=1`, { headers: { 'CJ-Access-Token': cj }, timeout: 8000 });
+        cjWorks = r.data?.result === true || r.data?.success === true || r.data?.code === 200;
+      } catch (error: any) {
+        const status = error?.response?.status;
+        cjWorks = status === 401 || status === 403 ? false : undefined;
+      }
+      checks.push({
+        id: 'cj',
+        label: 'CJ Dropshipping (optional)',
+        ok: cjWorks === true,
+        note: cjWorks === true ? 'Connected and working.' : cjWorks === false ? 'CJ rejected the saved token. Connect CJ again in Suppliers.' : 'A token is saved, but CJ could not be reached to check it. Try again in a minute.',
+      });
+    }
     checks.push({ id: 'ai', label: 'AI writing (optional)', ok: Boolean(process.env.GEMINI_API_KEY), note: process.env.GEMINI_API_KEY ? 'On.' : 'Add GEMINI_API_KEY to use "Write with AI".' });
 
     res.json({ checks, checkedAt: new Date().toISOString() });
