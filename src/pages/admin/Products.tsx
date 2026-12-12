@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, onSnapshot } from 'firebase/firestore';
+import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { SAMPLE_PRODUCTS } from '../../data/sampleProducts';
 import { EMPTY_FORM, ProductEditor, toForm, type ProductForm } from './ProductEditor';
 import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { db } from '../../lib/firebase';
@@ -42,6 +43,28 @@ export default function Products() {
     }
   };
 
+  const [seeding, setSeeding] = useState(false);
+  const addSamples = async () => {
+    setSeeding(true);
+    setError('');
+    try {
+      // One write for all of them; they appear in the shop straight away.
+      const batch = writeBatch(db);
+      SAMPLE_PRODUCTS.forEach((p, i) => {
+        const { id, sample, ...rest } = p as any;
+        // Firestore refuses undefined values, so drop empty fields first.
+        const data = JSON.parse(JSON.stringify(rest));
+        batch.set(doc(db, 'products', id), { ...data, stock: null, supplierId: 'direct', externalId: null, createdAt: serverTimestamp(), sortHint: i });
+      });
+      await batch.commit();
+    } catch (e) {
+      console.error(e);
+      setError('The sample products could not be added. Check that your account has the ADMIN role and the Firestore rules are deployed to the store database.');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
   const shown = products.filter((p) => !filter || p.name?.toLowerCase().includes(filter.toLowerCase()));
   const badge = (status: string) =>
     status === 'active' ? 'border-green-500/30 text-green-400' : status === 'out_of_stock' ? 'border-red-500/30 text-red-400' : 'border-white/15 text-gray-500';
@@ -62,7 +85,17 @@ export default function Products() {
         {loading ? (
           <p className="p-6 text-sm text-gray-500">Loading products...</p>
         ) : shown.length === 0 ? (
-          <p className="p-6 text-sm text-gray-500">{products.length === 0 ? 'No products yet. Add your first one to open the shop.' : 'No product matches that search.'}</p>
+          products.length === 0 ? (
+            <div className="p-6 space-y-4">
+              <p className="text-sm text-gray-300">No products yet. Add your own, or start with {SAMPLE_PRODUCTS.length} sample products you can edit, re-price or delete.</p>
+              <button onClick={addSamples} disabled={seeding} className={cn(buttonClass, 'border border-white/15 text-gray-200 hover:bg-white/5')}>
+                {seeding ? 'Adding…' : `Add the ${SAMPLE_PRODUCTS.length} sample products to my shop`}
+              </button>
+              <p className="text-xs text-gray-500">They go live at once, priced in rupees, sent by you. Replace the photos and text before you take real orders.</p>
+            </div>
+          ) : (
+            <p className="p-6 text-sm text-gray-500">No product matches that search.</p>
+          )
         ) : (
           <ul className="divide-y divide-white/5">
             {shown.map((p) => (

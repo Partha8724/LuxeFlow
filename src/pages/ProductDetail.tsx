@@ -194,6 +194,8 @@ export default function ProductDetail() {
   const variant = variants.find((v) => v.id === variantId);
   const price = variant?.price ?? product.price;
   const soldOut = product.status === 'out_of_stock' || variant?.stock === 0;
+  const notForSale = soldOut || !!product.sample;
+  const buyLabel = product.sample ? 'Sample piece, not for sale' : soldOut ? 'Sold out' : 'Add to bag';
   const saved = wishlist.has(product.id);
   const discount = discountPercent(price, product.mrp);
   const lowStock = typeof (variant?.stock ?? product.stock) === 'number' && (variant?.stock ?? product.stock)! > 0 && (variant?.stock ?? product.stock)! <= 5;
@@ -252,15 +254,16 @@ export default function ProductDetail() {
             </fieldset>
           )}
 
+          {product.sample && <p className="text-sm text-luxury-white/50 mt-6">This is a sample piece showing how the store works. Real products appear here once the store adds them.</p>}
           {lowStock && <p className="text-sm text-amber-300 mt-6">Only {variant?.stock ?? product.stock} left in stock.</p>}
 
           <div ref={buyRef} className="flex gap-3 mt-8 max-w-md">
             <button
-              disabled={soldOut}
+              disabled={notForSale}
               onClick={add}
               className="flex-1 bg-luxury-white text-luxury-black py-4 text-sm font-semibold hover:bg-luxury-gold transition-colors disabled:opacity-40 disabled:hover:bg-luxury-white"
             >
-              {soldOut ? 'Sold out' : 'Add to bag'}
+              {buyLabel}
             </button>
             <button
               onClick={() => wishlist.toggle(product.id)}
@@ -359,7 +362,7 @@ export default function ProductDetail() {
       </section>
 
       <div className="px-6 md:px-12 max-w-[1400px] mx-auto pb-16">
-        <Reviews productId={product.id} />
+        {!product.sample && <Reviews productId={product.id} />}
 
         {related.length > 0 && (
           <section className="mt-32">
@@ -386,8 +389,8 @@ export default function ProductDetail() {
               <p className="text-sm text-white truncate">{product.name}{variant ? ` (${variant.name})` : ''}</p>
               <p className="text-sm text-luxury-white/60">{formatCurrency(price, product.currency)}</p>
             </div>
-            <button disabled={soldOut} onClick={add} className="bg-luxury-white text-luxury-black px-5 py-3 text-sm font-semibold hover:bg-luxury-gold transition-colors disabled:opacity-40">
-              {soldOut ? 'Sold out' : 'Add to bag'}
+            <button disabled={notForSale} onClick={add} className="bg-luxury-white text-luxury-black px-5 py-3 text-sm font-semibold hover:bg-luxury-gold transition-colors disabled:opacity-40">
+              {product.sample ? 'Sample' : soldOut ? 'Sold out' : 'Add to bag'}
             </button>
           </motion.div>
         )}
