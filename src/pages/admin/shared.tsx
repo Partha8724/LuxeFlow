@@ -11,8 +11,11 @@ export function money(amount: number, currency = 'GBP') {
   }
 }
 
-/** Orders that were actually paid (PENDING means checkout was abandoned). */
-export const PAID_STATUSES = ['PAID', 'PROCESSING', 'SHIPPED', 'COMPLETED'];
+/**
+ * Orders that were placed for real: paid online, or confirmed for cash on
+ * delivery. PENDING means checkout was abandoned.
+ */
+export const PAID_STATUSES = ['PAID', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'COMPLETED'];
 
 /** Live list of the most recent orders. Only admins can read every order. */
 export function useAllOrders(max = 500) {

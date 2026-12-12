@@ -1,92 +1,132 @@
-import React from 'react';
-import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShieldCheck, Truck, Heart, MessageSquare } from 'lucide-react';
+import { motion } from 'motion/react';
+import { ShieldCheck, PackageSearch, Heart } from 'lucide-react';
 import { useProducts } from '../hooks/useProducts';
 import { usePageMeta } from '../hooks/usePageMeta';
-import ProductCard from '../components/ProductCard';
+import { VitrineRing, CaseFace } from '../components/motion/VitrineRing';
+import { TiltCard } from '../components/motion/TiltCard';
+import { formatCurrency } from '../lib/utils';
 
-const ease = [0.22, 1, 0.36, 1] as const;
+const PROMISES = [
+  { icon: ShieldCheck, title: 'Pay your way', body: 'UPI, cards and net banking through Razorpay, or PayPal for orders in pounds and dollars. We never see your card details, and prices are checked on our server before you pay.' },
+  { icon: PackageSearch, title: 'Follow every order', body: "Each order's status and courier tracking number appear in your account as soon as it ships." },
+  { icon: Heart, title: 'Keep a list', body: 'Save pieces for later and find them again on any device you sign in on.' },
+];
+
+function Intro() {
+  return (
+    <div className="max-w-xl">
+      <motion.h1
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+        className="font-display font-bold text-luxury-white text-[13vw] md:text-[5rem] xl:text-[5.6rem] leading-[0.92] tracking-[-0.04em]"
+      >
+        Objects worth keeping
+      </motion.h1>
+      <motion.p
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.5, duration: 0.8 }}
+        className="mt-5 text-base text-luxury-white/65 leading-relaxed max-w-md"
+      >
+        A small collection of premium pieces, chosen one at a time. Scroll to turn the cases.
+      </motion.p>
+    </div>
+  );
+}
 
 export default function Landing() {
-  const { products } = useProducts();
-  const featured = products.filter((p) => p.status === 'active').slice(0, 3);
-
+  const { products, loading } = useProducts();
   usePageMeta('', 'Luxe Doow: a considered collection of premium objects, delivered to your door with secure checkout and order tracking.');
 
+  const live = products.filter((p) => p.status !== 'draft' && p.images.length > 0);
+  const ring = live.filter((p) => p.status === 'active').slice(0, 6);
+  const categories = Array.from(new Set<string>(live.map((p) => p.category))).map((name) => {
+    const items = live.filter((p) => p.category === name);
+    return { name, count: items.length, from: Math.min(...items.map((p) => p.price)), currency: items[0].currency, image: items[0].images[0] };
+  });
+
   return (
-    <div className="relative bg-[#020202]">
-      {/* Hero */}
-      <section className="relative min-h-[100svh] w-full flex items-center justify-center overflow-hidden">
-        <img
-          src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=2000"
-          className="absolute inset-0 w-full h-full object-cover brightness-[0.28]"
-          alt=""
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-[#020202]" />
-
-        <div className="relative z-10 text-center px-6 max-w-5xl">
-          <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease }} className="text-luxury-gold text-xs uppercase tracking-[0.5em] mb-10">
-            Considered objects, delivered
-          </motion.p>
-          <motion.h1 initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1.2, delay: 0.1, ease }} className="text-6xl sm:text-8xl md:text-[10vw] font-display font-semibold leading-[0.9] tracking-tighter mb-10">
-            LUXE <span className="text-luxury-gold italic font-medium">DOOW</span>
-          </motion.h1>
-          <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.3, ease }} className="text-gray-300 text-lg md:text-xl font-light max-w-2xl mx-auto mb-14 leading-relaxed">
-            A small, carefully chosen collection of premium pieces for your home and wardrobe.
-          </motion.p>
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.5, ease }} className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Link to="/shop" className="group rounded-full bg-white text-black px-10 py-4 text-sm font-medium hover:bg-luxury-gold hover:text-white transition-colors inline-flex items-center justify-center gap-2">
-              Shop the collection <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-            </Link>
-            <Link to="/track" className="rounded-full border border-white/25 px-10 py-4 text-sm hover:bg-white/10 transition-colors">
-              Track an order
-            </Link>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* What customers get: every line here is a working feature of the store. */}
-      <section className="py-24 px-6 md:px-12 border-y border-white/5">
-        <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
-          {[
-            { icon: ShieldCheck, title: 'Secure checkout', text: 'Pay with PayPal or card. We never see your card details.' },
-            { icon: Truck, title: 'Delivery included', text: 'No surprise charges at checkout.' },
-            { icon: MessageSquare, title: 'Order tracking', text: "See each order's status and courier tracking number." },
-            { icon: Heart, title: 'Save for later', text: 'Keep a list of favourites across your devices.' },
-          ].map((item, i) => (
-            <motion.div key={item.title} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08, duration: 0.7, ease }} className="space-y-3">
-              <item.icon size={22} strokeWidth={1.25} className="text-luxury-gold" />
-              <h3 className="text-lg font-display">{item.title}</h3>
-              <p className="text-sm text-gray-500 leading-relaxed">{item.text}</p>
-            </motion.div>
-          ))}
-        </div>
-      </section>
-
-      {featured.length > 0 && (
-        <section className="py-32 px-6 md:px-12 max-w-[1400px] mx-auto">
-          <div className="flex flex-col md:flex-row justify-between md:items-end mb-16 gap-6">
-            <div>
-              <p className="text-xs uppercase tracking-[0.3em] text-luxury-gold mb-4">New in</p>
-              <h2 className="text-5xl md:text-7xl font-display font-light tracking-tight">Latest pieces</h2>
-            </div>
-            <Link to="/shop" className="text-sm text-gray-400 hover:text-white inline-flex items-center gap-2 group">
-              View all <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+    <div className="relative bg-luxury-black">
+      {ring.length >= 3 ? (
+        <VitrineRing products={ring} intro={<Intro />} />
+      ) : (
+        <section className="relative min-h-[100svh] px-6 md:px-12 pt-32 pb-16 max-w-[1400px] mx-auto grid lg:grid-cols-2 gap-12 items-center">
+          <div aria-hidden className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 40% 60% at 70% 0%, rgb(255 243 214 / 0.10), transparent 70%)' }} />
+          <div className="relative">
+            <Intro />
+            <Link to="/shop" className="inline-block mt-10 px-8 py-4 bg-luxury-white text-luxury-black font-semibold hover:bg-luxury-gold transition-colors">
+              Open the shop
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-16">
-            {featured.map((p, i) => <ProductCard key={p.id} product={p} index={i} />)}
+          <div className="relative max-w-sm w-full mx-auto">
+            {ring[0] ? (
+              <TiltCard>
+                <Link to={`/product/${ring[0].id}`} aria-label={ring[0].name}><CaseFace product={ring[0]} /></Link>
+              </TiltCard>
+            ) : (
+              <div className="vitrine aspect-[4/5] flex items-center justify-center text-sm text-luxury-white/50 text-center px-8">
+                {loading ? 'Lighting the cases…' : 'New pieces are being placed in the cases. Check back soon.'}
+              </div>
+            )}
           </div>
         </section>
       )}
 
-      <section className="py-32 px-6 bg-white text-black text-center">
-        <h2 className="text-5xl md:text-7xl font-display font-light tracking-tight mb-8">Made to be kept.</h2>
-        <p className="text-gray-600 text-lg max-w-xl mx-auto mb-12">Create an account to save your address, follow your orders and keep a list of favourites.</p>
-        <Link to="/auth" className="inline-flex rounded-full bg-black text-white px-10 py-4 text-sm font-medium hover:bg-luxury-gold transition-colors">
-          Create an account
-        </Link>
+      {categories.length > 0 && (
+        <section className="px-6 md:px-12 py-28 md:py-40 max-w-[1400px] mx-auto">
+          <div className="flex items-end justify-between gap-6 mb-14">
+            <h2 className="font-display font-semibold text-4xl md:text-6xl text-luxury-white tracking-[-0.03em]">Browse by kind</h2>
+            <Link to="/shop" className="text-sm text-luxury-gold hover:text-luxury-white transition-colors underline underline-offset-4">
+              All {live.length} pieces
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+            {categories.slice(0, 8).map((c) => (
+              <TiltCard key={c.name}>
+                <Link to={`/shop?category=${encodeURIComponent(c.name)}`} className="block vitrine aspect-[3/4] overflow-hidden group">
+                  <img src={c.image} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover opacity-70 group-hover:opacity-90 transition-opacity duration-500" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-luxury-black via-luxury-black/20 to-transparent" />
+                  <div className="absolute bottom-0 inset-x-0 p-5 md:p-6">
+                    <h3 className="font-display font-semibold text-xl md:text-2xl text-luxury-white">{c.name}</h3>
+                    <p className="text-sm text-luxury-white/60 mt-1">
+                      {c.count} {c.count === 1 ? 'piece' : 'pieces'}, from {formatCurrency(c.from, c.currency)}
+                    </p>
+                  </div>
+                </Link>
+              </TiltCard>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="border-t border-luxury-white/10">
+        <div className="px-6 md:px-12 py-28 md:py-36 max-w-[1400px] mx-auto grid lg:grid-cols-[1fr_1.2fr] gap-16">
+          <h2 className="font-display font-semibold text-4xl md:text-6xl text-luxury-white tracking-[-0.03em] max-w-md">Buying here is simple</h2>
+          <ul className="divide-y divide-luxury-white/10">
+            {PROMISES.map(({ icon: Icon, title, body }) => (
+              <li key={title} className="py-8 first:pt-0 flex gap-6">
+                <Icon size={22} strokeWidth={1.5} className="text-luxury-gold shrink-0 mt-1" />
+                <div>
+                  <h3 className="font-display font-semibold text-xl text-luxury-white">{title}</h3>
+                  <p className="mt-2 text-luxury-white/60 leading-relaxed max-w-prose">{body}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section className="relative overflow-hidden border-t border-luxury-white/10">
+        <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 40% 70% at 50% 0%, rgb(255 243 214 / 0.10), transparent 70%)' }} />
+        <div className="relative px-6 md:px-12 py-32 md:py-44 max-w-[1400px] mx-auto text-center">
+          <h2 className="font-display font-bold text-5xl md:text-8xl text-luxury-white tracking-[-0.04em]">See the whole collection</h2>
+          <p className="mt-6 text-luxury-white/60 max-w-md mx-auto">Filter by kind, save favourites and check out in a few taps.</p>
+          <Link to="/shop" className="inline-block mt-10 px-10 py-4 bg-luxury-gold text-luxury-black font-semibold hover:bg-luxury-white transition-colors">
+            Open the shop
+          </Link>
+        </div>
       </section>
     </div>
   );

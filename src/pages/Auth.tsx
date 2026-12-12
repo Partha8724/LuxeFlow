@@ -59,7 +59,7 @@ export default function Auth() {
   };
 
   return (
-    <div className="min-h-screen pt-40 pb-20 px-6 flex items-center justify-center bg-[#020202] relative overflow-hidden">
+    <div className="min-h-screen pt-40 pb-20 px-6 flex items-center justify-center bg-luxury-black relative overflow-hidden">
       {/* Background Decorative Elements */}
       <div className="absolute top-0 right-0 w-full h-full bg-[radial-gradient(circle_at_70%_30%,rgba(212,175,55,0.08),transparent_50%)] pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-full h-full bg-[radial-gradient(circle_at_20%_80%,rgba(255,255,255,0.02),transparent_50%)] pointer-events-none" />

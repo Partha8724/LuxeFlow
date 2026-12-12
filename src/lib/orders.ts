@@ -1,5 +1,5 @@
 export const ORDER_STEPS = [
-  { status: 'PAID', label: 'Payment received' },
+  { status: 'PAID', label: 'Order confirmed' },
   { status: 'PROCESSING', label: 'Being prepared' },
   { status: 'SHIPPED', label: 'On its way' },
   { status: 'COMPLETED', label: 'Delivered' },
@@ -7,11 +7,13 @@ export const ORDER_STEPS = [
 
 export const STATUS_LABEL: Record<string, string> = {
   PENDING: 'Awaiting payment',
+  CONFIRMED: 'Confirmed, pay on delivery',
   PAID: 'Payment received',
   PROCESSING: 'Being prepared',
   SHIPPED: 'On its way',
   COMPLETED: 'Delivered',
   CANCELLED: 'Cancelled',
+  REFUNDED: 'Refunded',
 };
 
 export function statusLabel(status: string) {
@@ -21,6 +23,8 @@ export function statusLabel(status: string) {
 }
 
 export function stepIndex(status: string) {
+  // Cash on delivery orders start confirmed rather than paid.
+  if (status === 'CONFIRMED') return 0;
   return ORDER_STEPS.findIndex((s) => s.status === status);
 }
 

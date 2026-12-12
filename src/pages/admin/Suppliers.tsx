@@ -71,28 +71,23 @@ function FindProducts() {
     try {
       const res = await api.post('/supplier/cj/product', { pid: item.pid });
       const p = res.data;
-      const variants = p.variants || [];
-      let vid = variants[0]?.vid || '';
-      if (variants.length > 1) {
-        const choice = window.prompt(
-          `This product has ${variants.length} variants. Type the number of the one to sell:\n\n` +
-            variants.map((v: any, i: number) => `${i + 1}. ${v.name}${v.cost ? ` (cost $${v.cost})` : ''}`).join('\n'),
-          '1',
-        );
-        if (choice === null) return;
-        vid = variants[Math.max(0, Math.min(variants.length - 1, Number(choice) - 1))]?.vid || vid;
-      }
+      const variants: any[] = p.variants || [];
+      const costs = variants.map((v) => v.cost).filter((c: any) => typeof c === 'number');
+      // Every CJ option comes across with its own variant ID, so the customer can pick one.
       setDraft({
         ...EMPTY_FORM,
         name: p.name || item.productNameEn || '',
         description: (p.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 5000),
-        images: (p.images || [item.productImage]).filter((u: string) => typeof u === 'string' && u.startsWith('https://')).join('\n'),
+        images: (p.images || [item.productImage]).filter((u: string) => typeof u === 'string' && u.startsWith('https://')),
         category: item.categoryName || '',
-        currency: 'USD',
         status: 'draft',
         supplier: 'CJ',
         supplierId: p.pid || item.pid,
-        externalId: vid,
+        externalId: variants.length === 1 ? variants[0].vid : '',
+        variants: variants.length > 1
+          ? variants.map((v) => ({ id: Math.random().toString(36).slice(2, 10), name: String(v.name || v.vid).slice(0, 80), price: '', externalId: v.vid, stock: '' }))
+          : [],
+        supplierCostNote: costs.length ? `CJ lists ${costs.length > 1 ? `$${Math.min(...costs)} to $${Math.max(...costs)}` : `$${costs[0]}`} per unit (US dollars).` : '',
       });
     } catch (err) {
       setError(apiError(err, 'That product could not be loaded from CJ.'));

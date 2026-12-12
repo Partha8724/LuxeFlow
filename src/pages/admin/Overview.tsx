@@ -49,7 +49,7 @@ export default function Overview() {
       otherCurrencies: Object.entries(byCurrency).filter(([c]) => c !== currency),
       paidCount: paid.length,
       average: inMain.length ? (byCurrency[currency] || 0) / inMain.length : 0,
-      toSend: orders.filter((o) => o.status === 'PAID' || o.status === 'PROCESSING').length,
+      toSend: orders.filter((o) => ['PAID', 'CONFIRMED', 'PROCESSING'].includes(o.status)).length,
       last30: series.reduce((sum, s) => sum + s.sales, 0),
       series,
       top: Object.values(sold).sort((a, b) => b.qty - a.qty).slice(0, 5),
