@@ -44,6 +44,8 @@ Dropshipping for fulfilment. It runs on Vercel.
 1. Copy `.env.example` to `.env` and fill it in. Add the same values in Vercel.
 2. In Firebase:
    - Deploy the rules and indexes: `firebase deploy --only firestore,storage`.
+     `firebase.json` targets the store's named Firestore database; rules on the
+     `(default)` database do nothing for this site.
    - Storage (for photo uploads): Build > Storage > Get started. Firebase needs
      the pay-as-you-go Blaze plan for Storage; small stores usually stay in the
      free allowance. Without it, paste image addresses instead of uploading.
