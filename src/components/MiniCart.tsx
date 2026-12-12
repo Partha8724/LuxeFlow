@@ -162,9 +162,9 @@ export function MiniCart() {
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] text-green-500 uppercase tracking-[0.3em] font-black mb-1 flex items-center justify-end gap-2">
-                      <ShieldCheck size={12} /> Priority Verified
+                      <ShieldCheck size={12} /> Secure checkout
                     </p>
-                    <p className="text-[9px] text-gray-600 uppercase tracking-widest">Insurance Included</p>
+                    <p className="text-[9px] text-gray-600 uppercase tracking-widest">Shipping calculated at checkout</p>
                   </div>
                 </div>
 

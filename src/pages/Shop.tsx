@@ -216,16 +216,16 @@ function CheckoutOverlay({ product, onClose, onAddToCart }: CheckoutOverlayProps
                   <div className="pt-4 space-y-8">
                     <div className="p-6 border border-white/10 bg-white/[0.01] flex items-center gap-5">
                        <ShieldCheck size={24} className="text-luxury-gold" />
-                       <div className="text-[11px] uppercase tracking-[0.4em] text-gray-400 font-black">End-to-End Encrypted Settlement</div>
+                       <div className="text-[11px] uppercase tracking-[0.4em] text-gray-400 font-black">Secure checkout with PayPal</div>
                     </div>
 
-                    <div className="p-6 bg-red-500/5 border border-red-500/20 flex items-center gap-4 animate-pulse">
-                       <Zap size={18} className="text-red-500 fill-red-500" />
-                       <p className="text-[9px] uppercase tracking-[0.4em] text-red-500 font-black">
-                          {Math.floor(Math.random() * 5) + 2} items remaining in this architecture. High demand detected.
+                    <div className="p-6 border border-white/10 bg-white/[0.01] flex items-center gap-4">
+                       <Truck size={18} className="text-luxury-gold" />
+                       <p className="text-[9px] uppercase tracking-[0.4em] text-gray-400 font-black">
+                          Tracked delivery · 14-day returns · <Link to="/shipping" className="underline hover:text-white">Details</Link>
                        </p>
                     </div>
-                    
+
                     {(!address.street || !address.city || !address.country) ? (
                       <div className="p-12 border border-red-500/10 bg-red-500/5 text-center space-y-6">
                         <AlertCircle size={32} className="mx-auto text-red-500/30" />
@@ -306,7 +306,7 @@ const ProductCard: React.FC<{ product: Product; index: number; onSelect: () => v
     setLoadingInsight(true);
     // In a real app, this would hit AI engine for specific item insights
     setTimeout(() => {
-      setInsight("High demand in London. 98.4% Quality Satisfaction.");
+      setInsight(`${product.category} · Tracked delivery to the UK & USA · 14-day returns`);
       setLoadingInsight(false);
     }, 1000);
   };

@@ -93,5 +93,19 @@ service cloud.firestore {
       );
       allow update, delete: if isAdmin();
     }
+
+    // ---------------------------------------------------------
+    // CONTACT FORM (anyone can send; only admins can read)
+    // ---------------------------------------------------------
+    match /contact_messages/{messageId} {
+      allow create: if request.resource.data.keys().hasOnly(['name', 'email', 'orderId', 'message', 'uid', 'status', 'createdAt']) &&
+                    request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100 &&
+                    request.resource.data.email is string && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+                    request.resource.data.message is string && request.resource.data.message.size() >= 5 && request.resource.data.message.size() <= 4000 &&
+                    request.resource.data.orderId is string && request.resource.data.orderId.size() <= 64 &&
+                    request.resource.data.status == 'NEW' &&
+                    (request.resource.data.uid == null || (isSignedIn() && request.resource.data.uid == request.auth.uid));
+      allow read, update, delete: if isAdmin();
+    }
   }
 }

@@ -18,6 +18,11 @@ const Discover = lazy(() => import('./pages/Discover'));
 const Track = lazy(() => import('./pages/Track'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const Influencers = lazy(() => import('./pages/Influencers'));
+const ContactPage = lazy(() => import('./pages/Contact'));
+const PrivacyPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.TermsPage })));
+const ReturnsPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.ReturnsPage })));
+const ShippingPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.ShippingPage })));
 
 function PageLoader() {
   return (
@@ -55,7 +60,8 @@ const NAV_LINKS = [
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
 import { MiniCart } from './components/MiniCart';
-import { ConversionTriggers, TrustBanner } from './components/ConversionTriggers';
+import { TrustBanner } from './components/ConversionTriggers';
+import { CookieNotice } from './components/CookieNotice';
 import ChatWidget from './components/ChatWidget';
 
 function AuthErrorNotification() {
@@ -227,7 +233,7 @@ export default function App() {
           <Router>
             <div className="min-h-screen bg-luxury-black text-white selection:bg-luxury-gold/30 selection:text-white antialiased">
               <TrustBanner />
-              <ConversionTriggers />
+              <CookieNotice />
               <Navbar />
               <MiniCart />
               <ChatWidget />
@@ -247,6 +253,11 @@ export default function App() {
                     <Route path="/about" element={<About />} />
                     <Route path="/auth" element={<Auth />} />
                     <Route path="/profile" element={<Profile />} />
+                    <Route path="/contact" element={<ContactPage />} />
+                    <Route path="/privacy" element={<PrivacyPage />} />
+                    <Route path="/terms" element={<TermsPage />} />
+                    <Route path="/returns" element={<ReturnsPage />} />
+                    <Route path="/shipping" element={<ShippingPage />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
                 </Suspense>
@@ -273,20 +284,21 @@ export default function App() {
                   </ul>
                 </div>
                 <div className="space-y-6">
-                  <h3 className="text-[10px] uppercase tracking-[0.3em] font-medium text-gray-400">Logistics</h3>
+                  <h3 className="text-[10px] uppercase tracking-[0.3em] font-medium text-gray-400">Customer Care</h3>
                   <ul className="space-y-4 text-xs font-light text-gray-500 uppercase tracking-widest">
-                    <li><span className="text-luxury-gold">UK:</span> 3-5 Day Priority</li>
-                    <li><span className="text-luxury-gold">USA:</span> 3-5 Day Express</li>
-                    <li><span className="text-luxury-gold">Global:</span> Fully Insured</li>
+                    <li><Link to="/contact" className="hover:text-white transition-colors">Contact Us</Link></li>
+                    <li><Link to="/shipping" className="hover:text-white transition-colors">Shipping</Link></li>
+                    <li><Link to="/returns" className="hover:text-white transition-colors">Returns &amp; Refunds</Link></li>
+                    <li><Link to="/orders" className="hover:text-white transition-colors">My Orders</Link></li>
                   </ul>
                 </div>
               </div>
               <div className="max-w-7xl mx-auto mt-24 pt-12 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-6">
                 <span className="text-[9px] uppercase tracking-[0.5em] text-gray-600">© {new Date().getFullYear()} LuxeFlow Global. All Rights Reserved.</span>
                 <div className="flex gap-8 text-[9px] uppercase tracking-[0.5em] text-gray-600">
-                  <a href="#" className="hover:text-white">Privacy</a>
-                  <a href="#" className="hover:text-white">Terms</a>
-                  <a href="#" className="hover:text-white">Tax/VAT</a>
+                  <Link to="/privacy" className="hover:text-white">Privacy</Link>
+                  <Link to="/terms" className="hover:text-white">Terms</Link>
+                  <Link to="/returns" className="hover:text-white">Returns</Link>
                 </div>
               </div>
             </footer>
