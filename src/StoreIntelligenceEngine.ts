@@ -134,44 +134,6 @@ export class StoreIntelligenceEngine {
   }
 
   /**
-   * C. Dynamic Profit Guardian
-   * Script to check competitor pricing and adjust. Assumes a scheduled trigger (cron).
-   */
-  async runProfitGuardian(productId: string, currentCost: number, targetMarginPercent: number = 20) {
-    // 1. Simulate scraping competitors
-    const competitorAveragePrice = currentCost * 1.5; // Mocked logic
-    
-    // 2. Minimum floor price
-    const floorPrice = currentCost / (1 - (targetMarginPercent / 100));
-    
-    // 3. New aggressive price
-    let newPrice = competitorAveragePrice * 0.97; // 3% lower
-    
-    if (newPrice < floorPrice) {
-      newPrice = floorPrice; // Stop price drops
-    }
-    
-    await this.db.collection('products').doc(productId).update({
-      price: newPrice,
-      lastProfitGuardianRun: admin.firestore.FieldValue.serverTimestamp()
-    });
-
-    return newPrice;
-  }
-
-  /**
-   * D. AI Visual Enhancement
-   * Replaces backgrounds with high-end settings.
-   */
-  async enhanceProductImage(imageUrl: string, style: 'Marble' | 'Oak' | 'Cinematic') {
-    // In reality, this would hit something like Photoroom API or Replicate.
-    // We log the intent and return a simulated pipeline URL.
-    console.log(`Sending ${imageUrl} to Visual Enhancement Pipeline with style ${style}`);
-    const simulatedEnhancedUrl = imageUrl + `?enhanced=true&style=${style.toLowerCase()}`;
-    return simulatedEnhancedUrl;
-  }
-
-  /**
    * Predictive Ad-Gen
    * Uses sales velocity to generate hyper-targeted ad scripts.
    */
