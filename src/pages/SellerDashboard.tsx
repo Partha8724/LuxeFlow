@@ -167,7 +167,7 @@ function SupportInbox() {
       const grouped: any = {};
       chats.forEach((c: any) => {
         if (c.participants && Array.isArray(c.participants)) {
-          const userId = c.participants.find((p: string) => p !== 'ADMIN_ID');
+          const userId = c.participants.find((p: string) => p !== 'SUPPORT');
           if (userId) {
             if (!grouped[userId]) grouped[userId] = [];
             grouped[userId].push(c);
@@ -191,9 +191,9 @@ function SupportInbox() {
     try {
       await addDoc(collection(db, 'customer_chats'), {
         text: reply.trim(),
-        senderId: 'ADMIN_ID',
-        senderName: 'Luxe Doow Partner',
-        participants: [activeChat, 'ADMIN_ID'],
+        senderId: 'SUPPORT',
+        senderName: 'Luxe Doow support',
+        participants: [activeChat, 'SUPPORT'],
         timestamp: Timestamp.now(),
         isAI: false
       });
@@ -271,12 +271,12 @@ function SupportInbox() {
                    key={msg.id}
                    className={cn(
                      "flex flex-col max-w-[70%]",
-                     msg.senderId === 'ADMIN_ID' ? "ml-auto items-end" : "mr-auto items-start"
+                     msg.senderId === 'SUPPORT' ? "ml-auto items-end" : "mr-auto items-start"
                    )}
                  >
                    <div className={cn(
                      "p-6 text-xs leading-relaxed",
-                     msg.senderId === 'ADMIN_ID' ? "bg-luxury-gold text-white" : "bg-white/5 border border-white/10 text-gray-300"
+                     msg.senderId === 'SUPPORT' ? "bg-luxury-gold text-white" : "bg-white/5 border border-white/10 text-gray-300"
                    )}>
                      {msg.text}
                    </div>

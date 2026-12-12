@@ -1,0 +1,69 @@
+import React from 'react';
+import { motion } from 'motion/react';
+import { Link } from 'react-router-dom';
+import { Heart, Plus } from 'lucide-react';
+import { Product } from '../types';
+import { cn, formatCurrency } from '../lib/utils';
+import { useCart } from '../contexts/CartContext';
+import { useWishlist } from '../contexts/WishlistContext';
+
+export default function ProductCard({ product, index = 0 }: { product: Product; index?: number; key?: string }) {
+  const { addToCart } = useCart();
+  const wishlist = useWishlist();
+  const saved = wishlist.has(product.id);
+  const soldOut = product.status === 'out_of_stock';
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 24 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ delay: Math.min(index, 6) * 0.06, duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+      className="group"
+    >
+      <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-[#111]">
+        <Link to={`/product/${product.id}`} aria-label={product.name}>
+          {product.images[0] ? (
+            <img
+              src={product.images[0]}
+              alt={product.name}
+              loading="lazy"
+              className={cn('w-full h-full object-cover transition-transform duration-[1.2s] ease-out group-hover:scale-[1.04]', soldOut && 'opacity-50')}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-gray-600 text-xs">No image</div>
+          )}
+        </Link>
+
+        <span className="absolute top-4 left-4 text-[10px] uppercase tracking-[0.2em] bg-black/50 backdrop-blur px-3 py-1.5 rounded-full text-white/90">
+          {soldOut ? 'Sold out' : product.category}
+        </span>
+
+        <button
+          onClick={() => wishlist.toggle(product.id)}
+          aria-label={saved ? `Remove ${product.name} from saved items` : `Save ${product.name}`}
+          className="absolute top-4 right-4 w-10 h-10 rounded-full bg-black/50 backdrop-blur flex items-center justify-center hover:bg-black/70 transition-colors"
+        >
+          <Heart size={16} className={saved ? 'fill-luxury-gold text-luxury-gold' : 'text-white'} />
+        </button>
+
+        {!soldOut && (
+          <button
+            onClick={() => addToCart(product)}
+            className="absolute bottom-4 right-4 flex items-center gap-2 rounded-full bg-white text-black pl-4 pr-5 py-2.5 text-xs font-medium opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus:opacity-100 focus:translate-y-0 transition-all duration-300 shadow-lg"
+          >
+            <Plus size={14} /> Add to bag
+          </button>
+        )}
+      </div>
+
+      <Link to={`/product/${product.id}`} className="block mt-5 space-y-1">
+        <div className="flex justify-between items-baseline gap-4">
+          <h3 className="text-lg font-display font-light group-hover:text-luxury-gold transition-colors">{product.name}</h3>
+          <span className="text-sm text-white/80 whitespace-nowrap">{formatCurrency(product.price, product.currency)}</span>
+        </div>
+        <p className="text-sm text-gray-500 line-clamp-1">{product.description}</p>
+      </Link>
+    </motion.div>
+  );
+}

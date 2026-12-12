@@ -58,8 +58,56 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn() && (resource.data.buyerId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && isValidOrder(request.resource.data);
-      allow update: if isAdmin(); // Only admin/system can update order status
+      // Orders are created and paid only by the server (it checks prices and the PayPal capture).
+      allow create: if false;
+      allow update: if isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // PRODUCT REVIEWS (one per signed-in customer, id = their uid)
+    // ---------------------------------------------------------
+    match /products/{productId}/reviews/{reviewId} {
+      function isValidReview(data) {
+        return data.keys().hasOnly(['rating', 'text', 'name', 'createdAt']) &&
+               data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+               data.text is string && data.text.size() <= 1000 &&
+               data.name is string && data.name.size() <= 100;
+      }
+      allow read: if true;
+      allow create, update: if isOwner(reviewId) && isValidReview(request.resource.data);
+      allow delete: if isOwner(reviewId) || isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // CUSTOMER PROFILES (saved delivery address)
+    // ---------------------------------------------------------
+    match /profiles/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // WISHLISTS
+    // ---------------------------------------------------------
+    match /wishlists/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) &&
+                   request.resource.data.keys().hasOnly(['productIds']) &&
+                   request.resource.data.productIds is list &&
+                   request.resource.data.productIds.size() <= 200;
+    }
+
+    // ---------------------------------------------------------
+    // SUPPORT CHAT (customer <-> store team, shared inbox id 'SUPPORT')
+    // ---------------------------------------------------------
+    match /customer_chats/{messageId} {
+      allow read: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow create: if isSignedIn() &&
+                    request.resource.data.text is string && request.resource.data.text.size() <= 2000 &&
+                    request.resource.data.participants is list && request.resource.data.participants.size() == 2 &&
+                    'SUPPORT' in request.resource.data.participants &&
+                    ((request.resource.data.senderId == request.auth.uid && request.auth.uid in request.resource.data.participants) ||
+                     (isAdmin() && request.resource.data.senderId == 'SUPPORT'));
+      allow update, delete: if isAdmin();
     }
   }
 }

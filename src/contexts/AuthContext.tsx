@@ -7,29 +7,35 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendEmailVerification,
+  sendPasswordResetEmail,
   updateProfile
 } from 'firebase/auth';
-import { auth } from '../lib/firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
 
 interface AuthContextType {
   user: User | null;
+  isAdmin: boolean;
   loading: boolean;
   error: string | null;
   signInWithGoogle: () => Promise<void>;
   signUpWithEmail: (email: string, pass: string, name: string) => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   logout: () => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   clearError: () => void;
 }
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
+  isAdmin: false,
   loading: true,
   error: null,
   signInWithGoogle: async () => {},
   signUpWithEmail: async () => {},
   signInWithEmail: async () => {},
   logout: async () => {},
+  resetPassword: async () => {},
   clearError: () => {}
 });
 
@@ -37,12 +43,29 @@ export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((user) => {
+    const unsubscribe = auth.onAuthStateChanged(async (user) => {
       setUser(user);
+      setIsAdmin(false);
+      if (user) {
+        // Every account has a users/{uid} record. New accounts start as BUYER;
+        // only an existing admin (or the Firebase console) can grant ADMIN.
+        try {
+          const ref = doc(db, 'users', user.uid);
+          const snap = await getDoc(ref);
+          if (!snap.exists()) {
+            await setDoc(ref, { email: user.email || '', role: 'BUYER' });
+          } else {
+            setIsAdmin(snap.data()?.role === 'ADMIN');
+          }
+        } catch (err) {
+          console.error('Could not load account role', err);
+        }
+      }
       setLoading(false);
     });
 
@@ -53,25 +76,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const code = err.code;
     switch (code) {
       case 'auth/email-already-in-use':
-        return 'This email is already associated with a Luxe Doow account.';
+        return 'There is already a Luxe Doow account with this email. Please sign in.';
       case 'auth/invalid-email':
-        return 'The provided email domain is invalid.';
+        return 'Please enter a valid email address.';
       case 'auth/weak-password':
-        return 'Security protocols require a more resilient password.';
+        return 'Please choose a password with at least 6 characters.';
       case 'auth/user-not-found':
       case 'auth/wrong-password':
       case 'auth/invalid-credential':
-        return 'Authentication failed. Please verify your credentials.';
+        return 'The email or password is not right. Please try again.';
       case 'auth/popup-blocked':
-        return 'The authentication portal was restricted by your browser. Please permit pop-ups for this domain.';
+        return 'Your browser blocked the sign-in window. Please allow pop-ups for this site.';
       case 'auth/popup-closed-by-user':
-        return 'The authentication sequence was terminated by the user. Please re-initiate.';
+        return 'The sign-in window was closed before finishing. Please try again.';
       case 'auth/cancelled-popup-request':
-        return 'A redundant authentication attempt was detected. Sequence reset.';
+        return 'Another sign-in was already in progress. Please try again.';
       case 'auth/network-request-failed':
-        return 'Connectivity interruption detected during authentication. Please verify your network state.';
+        return 'We could not reach the sign-in service. Please check your connection.';
       case 'auth/operation-not-allowed':
-        return 'The requested authentication method is currently restricted in this environment.';
+        return 'This sign-in method is not turned on yet.';
       case 'auth/unauthorized-domain':
         return 'This domain is not authorized for OAuth operations for your Firebase project. Please add it in the Firebase Console.';
       case 'auth/invalid-api-key':
@@ -123,7 +146,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await signOut(auth);
     } catch (err) {
       console.error("Error signing out", err);
-      setError('An exception occurred during the secure sign-out sequence.');
+      setError('We could not sign you out. Please try again.');
+    }
+  };
+
+  const resetPassword = async (email: string) => {
+    setError(null);
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (err: any) {
+      setError(getErrorMessage(err));
+      throw err;
     }
   };
 
@@ -132,12 +165,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <AuthContext.Provider value={{ 
       user, 
+      isAdmin,
       loading, 
       error, 
       signInWithGoogle, 
       signUpWithEmail, 
       signInWithEmail,
       logout, 
+      resetPassword,
       clearError 
     }}>
       {!loading && children}
