@@ -21,15 +21,17 @@ const RAZORPAY_SCRIPT = 'https://checkout.razorpay.com/v1/checkout.js';
 function loadRazorpay(): Promise<boolean> {
   if ((window as any).Razorpay) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const existing = document.querySelector(`script[src="${RAZORPAY_SCRIPT}"]`) as HTMLScriptElement | null;
-    const script = existing || document.createElement('script');
-    script.addEventListener('load', () => resolve(true));
-    script.addEventListener('error', () => resolve(false));
-    if (!existing) {
-      script.src = RAZORPAY_SCRIPT;
-      script.async = true;
-      document.body.appendChild(script);
-    }
+    // A tag left by an earlier failed load never fires again, so start fresh.
+    document.querySelectorAll(`script[src="${RAZORPAY_SCRIPT}"]`).forEach((tag) => tag.remove());
+    const script = document.createElement('script');
+    script.src = RAZORPAY_SCRIPT;
+    script.async = true;
+    script.addEventListener('load', () => resolve(Boolean((window as any).Razorpay)));
+    script.addEventListener('error', () => {
+      script.remove();
+      resolve(false);
+    });
+    document.body.appendChild(script);
   });
 }
 

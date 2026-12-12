@@ -311,6 +311,20 @@ async function emailStoreOwnerNewOrder(orderId: string, order: any) {
   ]);
 }
 
+/** Puts the items of a cancelled order back into stock, where the product tracks it. */
+async function restoreStock(order: any) {
+  await Promise.all((order.items || []).map(async (item: any) => {
+    const ref = db.collection('products').doc(item.productId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const data = snap.data();
+      if (typeof data?.stock === 'number') {
+        tx.update(ref, { stock: data.stock + item.quantity, ...(data.status === 'out_of_stock' ? { status: 'active' } : {}) });
+      }
+    });
+  }));
+}
+
 /**
  * Everything that happens once an order is confirmed: emails, stock, and
  * sending the order to CJ when every item is linked to a CJ variant.
@@ -850,12 +864,26 @@ export function createApp() {
       const order = snap.data();
       if (!snap.exists || !order) return res.status(404).json({ error: 'Order not found.' });
       if (order.status === 'PENDING') return res.status(409).json({ error: 'This order was never paid.' });
+      if (order.status === 'CANCELLED') return res.status(409).json({ error: 'This order is cancelled and can no longer be changed.' });
 
       const update: Record<string, any> = { status, updatedAt: FieldValue.serverTimestamp() };
       if (status === 'COMPLETED' && order.paymentProvider === 'cod') update.paymentStatus = 'collected';
       if (trackingNumber) update.trackingNumber = trackingNumber;
       if (carrier) update.carrier = carrier;
-      await ref.update(update);
+
+      // Cancel at most once, so two clicks can't put the stock back twice.
+      if (status === 'CANCELLED') {
+        const cancelled = await db.runTransaction(async (tx) => {
+          const fresh = await tx.get(ref);
+          if (fresh.data()?.status === 'CANCELLED') return false;
+          tx.update(ref, { ...update, stockRestored: true });
+          return true;
+        });
+        if (!cancelled) return res.status(409).json({ error: 'This order is already cancelled.' });
+        await restoreStock(order).catch((e) => console.error('Stock restore failed', e));
+      } else {
+        await ref.update(update);
+      }
 
       if (notify && order.status !== status) {
         await emailOrderStatus(snap.id, { ...order, ...update }, status);
