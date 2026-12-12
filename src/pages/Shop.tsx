@@ -85,7 +85,7 @@ export default function Shop() {
       {/* Filters stay in reach while you browse */}
       <div className="sticky top-16 z-30 bg-luxury-black/85 backdrop-blur-xl border-y border-white/[0.06]">
         <div className="max-w-[1400px] mx-auto px-6 md:px-12 py-3 flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
-          <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] -mx-1 px-1" role="toolbar" aria-label="Filter by kind">
+          <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] -mx-1 px-1 min-w-0 lg:flex-1 [mask-image:linear-gradient(to_right,black_92%,transparent)]" role="toolbar" aria-label="Filter by kind">
             {categories.map((cat) => (
               <button key={cat} onClick={() => setParam('category', cat === 'All' ? null : cat)} aria-pressed={filterCategory === cat} className={chip(filterCategory === cat)}>
                 {cat}

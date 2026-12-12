@@ -43,25 +43,32 @@ export default function Products() {
     }
   };
 
-  const [seeding, setSeeding] = useState(false);
-  const addSamples = async () => {
-    setSeeding(true);
+  const [seeding, setSeeding] = useState<string | null>(null);
+  const [showStarter, setShowStarter] = useState(false);
+  const inShop = new Set(products.map((p) => p.id));
+  const missing = SAMPLE_PRODUCTS.filter((p) => !inShop.has(p.id));
+
+  // Copies starter products into the shop as real, buyable products.
+  // Products already in the shop are skipped, so nothing is overwritten.
+  const addStarter = async (list: typeof SAMPLE_PRODUCTS, key: string) => {
+    const toAdd = list.filter((p) => !inShop.has(p.id));
+    if (toAdd.length === 0) return;
+    setSeeding(key);
     setError('');
     try {
-      // One write for all of them; they appear in the shop straight away.
       const batch = writeBatch(db);
-      SAMPLE_PRODUCTS.forEach((p, i) => {
+      toAdd.forEach((p) => {
         const { id, sample, ...rest } = p as any;
         // Firestore refuses undefined values, so drop empty fields first.
         const data = JSON.parse(JSON.stringify(rest));
-        batch.set(doc(db, 'products', id), { ...data, stock: null, supplierId: 'direct', externalId: null, createdAt: serverTimestamp(), sortHint: i });
+        batch.set(doc(db, 'products', id), { ...data, stock: null, supplierId: 'direct', externalId: null, createdAt: serverTimestamp(), sortHint: SAMPLE_PRODUCTS.indexOf(p) });
       });
       await batch.commit();
     } catch (e) {
       console.error(e);
-      setError('The sample products could not be added. Check that your account has the ADMIN role and the Firestore rules are deployed to the store database.');
+      setError('The products could not be added. Check that your account has the ADMIN role and the Firestore rules are deployed to the store database.');
     } finally {
-      setSeeding(false);
+      setSeeding(null);
     }
   };
 
@@ -87,9 +94,9 @@ export default function Products() {
         ) : shown.length === 0 ? (
           products.length === 0 ? (
             <div className="p-6 space-y-4">
-              <p className="text-sm text-gray-300">No products yet. Add your own, or start with {SAMPLE_PRODUCTS.length} sample products you can edit, re-price or delete.</p>
-              <button onClick={addSamples} disabled={seeding} className={cn(buttonClass, 'border border-white/15 text-gray-200 hover:bg-white/5')}>
-                {seeding ? 'Adding…' : `Add the ${SAMPLE_PRODUCTS.length} sample products to my shop`}
+              <p className="text-sm text-gray-300">No products yet. Add your own, or start with {SAMPLE_PRODUCTS.length} starter products you can edit, re-price or delete.</p>
+              <button onClick={() => addStarter(SAMPLE_PRODUCTS, 'all')} disabled={!!seeding} className={cn(buttonClass, 'border border-white/15 text-gray-200 hover:bg-white/5')}>
+                {seeding === 'all' ? 'Adding…' : `Add all ${SAMPLE_PRODUCTS.length} starter products to my shop`}
               </button>
               <p className="text-xs text-gray-500">They go live at once, priced in rupees, sent by you. Replace the photos and text before you take real orders.</p>
             </div>
@@ -120,6 +127,55 @@ export default function Products() {
           </ul>
         )}
       </Card>
+
+      {!loading && products.length > 0 && (
+        <Card className="p-0">
+          <button onClick={() => setShowStarter((v) => !v)} aria-expanded={showStarter} className="w-full flex items-center justify-between gap-4 p-4 text-left hover:bg-white/[0.03]">
+            <span>
+              <span className="block text-sm text-white">Starter catalogue</span>
+              <span className="block text-xs text-gray-500 mt-0.5">
+                {missing.length === 0 ? `All ${SAMPLE_PRODUCTS.length} starter products are in your shop.` : `${SAMPLE_PRODUCTS.length - missing.length} of ${SAMPLE_PRODUCTS.length} in your shop. Add the rest with one click.`}
+              </span>
+            </span>
+            <span className="text-xs text-gray-400">{showStarter ? 'Hide' : 'Show'}</span>
+          </button>
+          {showStarter && (
+            <div className="border-t border-white/5">
+              {missing.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 p-4 border-b border-white/5">
+                  <button onClick={() => addStarter(missing, 'all')} disabled={!!seeding} className={cn(buttonClass, 'bg-white text-black hover:bg-luxury-gold hover:text-white')}>
+                    {seeding === 'all' ? 'Adding…' : `Add the ${missing.length} missing products`}
+                  </button>
+                  <span className="text-xs text-gray-500">They go live at once. Replace the photos and text before you take real orders.</span>
+                </div>
+              )}
+              <ul className="divide-y divide-white/5">
+                {SAMPLE_PRODUCTS.map((p) => {
+                  const added = inShop.has(p.id);
+                  return (
+                    <li key={p.id} className="flex items-center gap-4 px-4 py-3">
+                      <div className="w-10 h-10 bg-white/5 overflow-hidden shrink-0">
+                        <img src={p.images[0]} alt="" loading="lazy" className="w-full h-full object-cover" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm text-white truncate">{p.name}</div>
+                        <div className="text-xs text-gray-500">{money(p.price, p.currency)} · {p.category}</div>
+                      </div>
+                      {added ? (
+                        <span className="text-xs text-green-400">In your shop</span>
+                      ) : (
+                        <button onClick={() => addStarter([p], p.id)} disabled={!!seeding} className={cn(buttonClass, 'border border-white/15 text-gray-200 hover:bg-white/5 py-2')}>
+                          {seeding === p.id ? 'Adding…' : 'Add'}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </Card>
+      )}
 
       {editing && <ProductEditor productId={editing.id} initial={editing.form} onClose={() => setEditing(null)} />}
     </div>

@@ -53,7 +53,7 @@ function Newsletter() {
 
 export function SiteFooter() {
   const { products } = useProducts();
-  const categories = Array.from(new Set<string>(products.map((p) => p.category))).slice(0, 4);
+  const categories = Array.from(new Set<string>(products.map((p) => p.category))).slice(0, 6);
   const col = 'space-y-3 text-sm text-luxury-white/55';
   const head = 'text-sm font-semibold text-luxury-white mb-5';
   const a = 'hover:text-white transition-colors';
