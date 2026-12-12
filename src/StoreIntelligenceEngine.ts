@@ -1,13 +1,13 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import axios from 'axios';
-import * as admin from 'firebase-admin';
+import type { Firestore } from 'firebase-admin/firestore';
 
 // The "Brain" of the LuxeFlow automated eCommerce platform
 export class StoreIntelligenceEngine {
   private genAI: GoogleGenerativeAI;
-  private db: admin.firestore.Firestore;
+  private db: Firestore;
   
-  constructor(apiKey: string, dbInstance: admin.firestore.Firestore) {
+  constructor(apiKey: string, dbInstance: Firestore) {
     this.genAI = new GoogleGenerativeAI(apiKey);
     this.db = dbInstance;
   }

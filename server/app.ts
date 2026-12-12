@@ -1,8 +1,11 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import axios from 'axios';
-import * as admin from 'firebase-admin';
-import { getFirestore } from 'firebase-admin/firestore';
+// Modular imports work the same whether the server runs as ES modules (Vercel,
+// tsx) or CommonJS (the esbuild bundle). `import * as admin` does not.
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import { StoreIntelligenceEngine } from '../src/StoreIntelligenceEngine';
 
@@ -13,15 +16,15 @@ import { StoreIntelligenceEngine } from '../src/StoreIntelligenceEngine';
  * to the JSON of a service account key from the Firebase console.
  */
 function initFirebaseAdmin() {
-  if (admin.apps.length) return;
+  if (getApps().length) return;
   const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (serviceAccount) {
-    admin.initializeApp({
-      credential: admin.credential.cert(JSON.parse(serviceAccount)),
+    initializeApp({
+      credential: cert(JSON.parse(serviceAccount)),
       projectId: firebaseConfig.projectId,
     });
   } else {
-    admin.initializeApp({ projectId: firebaseConfig.projectId });
+    initializeApp({ projectId: firebaseConfig.projectId });
   }
 }
 initFirebaseAdmin();
@@ -76,7 +79,7 @@ async function getActiveCJToken(): Promise<string | undefined> {
 // Firebase ID token in the Authorization header ("Bearer <token>").
 // ---------------------------------------------------------------------------
 interface AuthedRequest extends Request {
-  user?: admin.auth.DecodedIdToken;
+  user?: DecodedIdToken;
 }
 
 async function requireUser(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -84,7 +87,7 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token) return res.status(401).json({ error: 'Please sign in first.' });
   try {
-    req.user = await admin.auth().verifyIdToken(token);
+    req.user = await getAuth().verifyIdToken(token);
     next();
   } catch {
     res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
@@ -155,7 +158,7 @@ async function queueEmail(to: string | null | undefined, subject: string, lines:
     await db.collection('mail').add({
       to,
       message: { subject, text, html },
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
     });
   } catch (e) {
     console.error('Could not queue email', e);
@@ -357,7 +360,7 @@ export function createApp() {
         total: Number(value),
         currency,
         shippingAddress,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
       });
 
       res.json({ id: response.data.id });
@@ -386,14 +389,14 @@ export function createApp() {
       const capture = response.data.purchase_units?.[0]?.payments?.captures?.[0];
       const paidAmount = Number(capture?.amount?.value);
       if (response.data.status !== 'COMPLETED' || paidAmount !== Number(order.total)) {
-        await orderRef.update({ status: 'CANCELLED', paymentIssue: 'Capture incomplete or amount mismatch', updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        await orderRef.update({ status: 'CANCELLED', paymentIssue: 'Capture incomplete or amount mismatch', updatedAt: FieldValue.serverTimestamp() });
         return res.status(402).json({ error: 'Payment could not be completed.' });
       }
 
       await orderRef.update({
         status: 'PAID',
         paymentId: capture?.id || response.data.id,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
       });
 
       const paidOrder = { ...order, status: 'PAID' };
@@ -423,7 +426,7 @@ export function createApp() {
           if (engine) {
             const result: any = await engine.handleAutoFulfillment(String(orderID), order, shippingInfo, cjToken);
             if (result?.success) {
-              await orderRef.update({ status: 'PROCESSING', supplierOrderId: result.cjOrderId, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+              await orderRef.update({ status: 'PROCESSING', supplierOrderId: result.cjOrderId, updatedAt: FieldValue.serverTimestamp() });
             }
           } else {
             const cjRes = await axios.post(`${CJ_API_URL}/order/create`, {
@@ -437,7 +440,7 @@ export function createApp() {
               products: order.items.map((i: any) => ({ variantId: i.externalId, quantity: i.quantity })),
             }, { headers: { 'CJ-Access-Token': cjToken } });
             if (cjRes.data.success) {
-              await orderRef.update({ status: 'PROCESSING', supplierOrderId: cjRes.data.data.orderId, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+              await orderRef.update({ status: 'PROCESSING', supplierOrderId: cjRes.data.data.orderId, updatedAt: FieldValue.serverTimestamp() });
             }
           }
         } catch (e) {
@@ -477,7 +480,7 @@ export function createApp() {
         await ref.update({
           trackingNumber: response.data.data.trackingNumber,
           status: 'SHIPPED',
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
         });
         if (before && before.status !== 'SHIPPED') {
           await emailOrderStatus(String(orderId), { ...before, trackingNumber: response.data.data.trackingNumber }, 'SHIPPED');
@@ -507,7 +510,7 @@ export function createApp() {
       if (!snap.exists || !order) return res.status(404).json({ error: 'Order not found.' });
       if (order.status === 'PENDING') return res.status(409).json({ error: 'This order was never paid.' });
 
-      const update: Record<string, any> = { status, updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+      const update: Record<string, any> = { status, updatedAt: FieldValue.serverTimestamp() };
       if (trackingNumber) update.trackingNumber = trackingNumber;
       if (carrier) update.carrier = carrier;
       await ref.update(update);
@@ -525,7 +528,7 @@ export function createApp() {
   app.post('/api/supplier/cj/auth', requireAdmin, async (req, res) => {
     try {
       const token = await getCJAccessToken(req.body.apiKey);
-      await db.collection('settings').doc('cj_config').set({ accessToken: token, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+      await db.collection('settings').doc('cj_config').set({ accessToken: token, updatedAt: FieldValue.serverTimestamp() });
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ error: errorMessage(error), success: false });
