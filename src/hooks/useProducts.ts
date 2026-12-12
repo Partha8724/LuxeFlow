@@ -2,15 +2,22 @@ import { useEffect, useState } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { Product } from '../types';
+import { SAMPLE_PRODUCTS } from '../data/sampleProducts';
+
+const SAMPLES: Product[] = SAMPLE_PRODUCTS.map((p) => ({ ...p, sample: true }));
 
 /**
  * Live product catalogue from the Firestore "products" collection.
  * Draft products are hidden from customers; the admin passes includeDrafts.
+ * Updates arrive in real time: a product published in the admin appears at once.
+ * While the shop has no products (or the database refuses to answer), customers
+ * see the built-in sample pieces instead, marked as samples, so it never looks empty.
  */
 export function useProducts({ includeDrafts = false }: { includeDrafts?: boolean } = {}) {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isSample, setIsSample] = useState(false);
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
@@ -52,17 +59,25 @@ export function useProducts({ includeDrafts = false }: { includeDrafts?: boolean
         });
         const visible = includeDrafts ? list : list.filter((p) => p.status !== 'draft');
         visible.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
-        setProducts(visible);
+        const useSamples = !includeDrafts && visible.length === 0;
+        setProducts(useSamples ? SAMPLES : visible);
+        setIsSample(useSamples);
+        setError(null);
         setLoading(false);
       },
       (err) => {
         console.error('Product load failed', err);
-        setError('We could not load the collection. Please refresh the page.');
+        if (includeDrafts) {
+          setError('Products could not be loaded. Check that the Firestore rules are deployed to the store database.');
+        } else {
+          setProducts(SAMPLES);
+          setIsSample(true);
+        }
         setLoading(false);
       },
     );
     return unsubscribe;
   }, [includeDrafts]);
 
-  return { products, loading, error };
+  return { products, loading, error, isSample };
 }

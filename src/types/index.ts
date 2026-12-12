@@ -48,6 +48,8 @@ export interface Product {
   frames?: string[];
   details?: ProductDetailBlock[];
   specs?: ProductSpec[];
+  /** A built-in sample shown while the shop is empty; it cannot be bought. */
+  sample?: boolean;
   createdAt?: { seconds: number };
 }
 
