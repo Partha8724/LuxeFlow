@@ -7,8 +7,9 @@ import crypto from 'crypto';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
-import { GEMINI_MODEL, StoreIntelligenceEngine } from '../src/StoreIntelligenceEngine';
+// Relative imports end in .js because Vercel runs this file as a plain ES module.
+import { firebaseConfig } from './firebaseConfig.js';
+import { GEMINI_MODEL, StoreIntelligenceEngine } from '../src/StoreIntelligenceEngine.js';
 
 /**
  * Firebase Admin.
