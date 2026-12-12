@@ -10,6 +10,18 @@ export default defineConfig(({mode}) => {
     define: {
       'process.env.PAYPAL_CLIENT_ID': JSON.stringify(env.PAYPAL_CLIENT_ID),
     },
+    build: {
+      rollupOptions: {
+        output: {
+          // Split big libraries into their own cacheable files.
+          manualChunks: {
+            react: ['react', 'react-dom', 'react-router-dom'],
+            firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+            motion: ['motion/react'],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /seller
+Disallow: /sovereign
+Disallow: /profile
+Disallow: /orders
+Disallow: /auth
+
+Sitemap: https://luxe-flow-uyts.vercel.app/sitemap.xml

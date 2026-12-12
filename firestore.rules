@@ -58,8 +58,54 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn() && (resource.data.buyerId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && isValidOrder(request.resource.data);
+      // Orders are created only by the server (Admin SDK bypasses these rules),
+      // after it has priced the cart itself. Clients can never write a total.
+      allow create: if false;
       allow update: if isAdmin(); // Only admin/system can update order status
+    }
+
+    // ---------------------------------------------------------
+    // PROFILES (saved shipping address etc.)
+    // ---------------------------------------------------------
+    match /profiles/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // CUSTOMER CHATS (concierge widget <-> seller dashboard)
+    // ---------------------------------------------------------
+    match /customer_chats/{messageId} {
+      function isValidMessage(data) {
+        return data.keys().hasAll(['text', 'senderId', 'participants', 'timestamp']) &&
+               data.text is string && data.text.size() > 0 && data.text.size() <= 2000 &&
+               data.participants is list && data.participants.size() == 2 &&
+               data.timestamp is timestamp;
+      }
+
+      allow read: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow create: if isSignedIn() && isValidMessage(request.resource.data) && (
+        // A customer writing in their own thread (including the automatic welcome message)
+        (request.resource.data.participants[0] == request.auth.uid &&
+          (request.resource.data.senderId == request.auth.uid ||
+           (request.resource.data.senderId == 'SYSTEM_BOT' && request.resource.data.isAI == true))) ||
+        // Staff replying to any thread
+        (isAdmin() && request.resource.data.senderId == 'ADMIN_ID')
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // CONTACT FORM (anyone can send; only admins can read)
+    // ---------------------------------------------------------
+    match /contact_messages/{messageId} {
+      allow create: if request.resource.data.keys().hasOnly(['name', 'email', 'orderId', 'message', 'uid', 'status', 'createdAt']) &&
+                    request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100 &&
+                    request.resource.data.email is string && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+                    request.resource.data.message is string && request.resource.data.message.size() >= 5 && request.resource.data.message.size() <= 4000 &&
+                    request.resource.data.orderId is string && request.resource.data.orderId.size() <= 64 &&
+                    request.resource.data.status == 'NEW' &&
+                    (request.resource.data.uid == null || (isSignedIn() && request.resource.data.uid == request.auth.uid));
+      allow read, update, delete: if isAdmin();
     }
   }
 }
