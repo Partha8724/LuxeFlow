@@ -123,6 +123,88 @@ function validShipping(s: any): s is ShippingAddress {
   return s && ['name', 'street', 'city', 'postcode', 'country'].every((k) => typeof s[k] === 'string' && s[k].trim().length > 0);
 }
 
+
+// ---------------------------------------------------------------------------
+// Order emails. Each email is written to the Firestore "mail" collection in the
+// format of Firebase's "Trigger Email from Firestore" extension, which sends it
+// through your own SMTP provider. Without the extension installed, the
+// documents simply wait there and nothing is sent.
+// ---------------------------------------------------------------------------
+const STORE_NAME = 'Luxe Doow';
+const siteUrl = () => (process.env.SITE_URL || '').replace(/\/$/, '');
+
+function escapeHtml(text: string) {
+  return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+}
+
+function money(amount: number, currency: string) {
+  try {
+    return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(amount);
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`;
+  }
+}
+
+async function queueEmail(to: string | null | undefined, subject: string, lines: string[]) {
+  if (!to) return;
+  const text = lines.join('\n');
+  const html = `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#111">${lines
+    .map((l) => (l ? `<p style="margin:0 0 12px">${escapeHtml(l)}</p>` : ''))
+    .join('')}</div>`;
+  try {
+    await db.collection('mail').add({
+      to,
+      message: { subject, text, html },
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } catch (e) {
+    console.error('Could not queue email', e);
+  }
+}
+
+function orderSummaryLines(orderId: string, order: any) {
+  const items = (order.items || []).map((i: any) => `${i.quantity} x ${i.name} - ${money(i.price * i.quantity, order.currency)}`);
+  const trackUrl = siteUrl() ? `${siteUrl()}/track?order=${encodeURIComponent(orderId)}` : '';
+  return [
+    `Order number: ${orderId}`,
+    ...items,
+    `Total: ${money(Number(order.total), order.currency)}`,
+    trackUrl ? `Track your order: ${trackUrl}` : '',
+  ];
+}
+
+const STATUS_EMAIL: Record<string, { subject: string; intro: string }> = {
+  PAID: { subject: 'Thank you for your order', intro: 'We have received your payment and your order is confirmed.' },
+  SHIPPED: { subject: 'Your order is on its way', intro: 'Good news: your order has been sent.' },
+  COMPLETED: { subject: 'Your order has been delivered', intro: 'Your order is marked as delivered. We hope you enjoy it.' },
+  CANCELLED: { subject: 'Your order has been cancelled', intro: 'Your order has been cancelled. If you were charged, the refund goes back to your original payment method.' },
+};
+
+async function emailOrderStatus(orderId: string, order: any, status: string) {
+  const template = STATUS_EMAIL[status];
+  if (!template) return;
+  const lines = [
+    `Hi ${order.shippingAddress?.name || 'there'},`,
+    template.intro,
+    status === 'SHIPPED' && order.trackingNumber ? `Tracking number: ${order.trackingNumber}${order.carrier ? ` (${order.carrier})` : ''}` : '',
+    ...orderSummaryLines(orderId, order),
+    `Thank you for shopping with ${STORE_NAME}.`,
+  ];
+  await queueEmail(order.buyerEmail, `${template.subject} | ${STORE_NAME}`, lines);
+}
+
+async function emailStoreOwnerNewOrder(orderId: string, order: any) {
+  const owner = process.env.STORE_OWNER_EMAIL;
+  if (!owner) return;
+  const a = order.shippingAddress || {};
+  await queueEmail(owner, `New order ${orderId} | ${STORE_NAME}`, [
+    'A new order has been paid.',
+    ...orderSummaryLines(orderId, order),
+    `Customer: ${order.buyerEmail || 'unknown'}`,
+    `Deliver to: ${[a.name, a.street, a.city, a.postcode, a.country].filter(Boolean).join(', ')}`,
+  ]);
+}
+
 export function createApp() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
@@ -138,6 +220,8 @@ export function createApp() {
         paypalMode: process.env.PAYPAL_MODE === 'live' ? 'live' : 'sandbox',
         ai: Boolean(process.env.GEMINI_API_KEY),
         firebaseAdmin: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT) || Boolean(process.env.GOOGLE_CLOUD_PROJECT),
+        ownerEmail: Boolean(process.env.STORE_OWNER_EMAIL),
+        siteUrl: Boolean(process.env.SITE_URL),
       },
     });
   });
@@ -163,7 +247,7 @@ export function createApp() {
         }
         const snap = await db.collection('products').doc(String(item.productId)).get();
         const product = snap.data();
-        if (!snap.exists || !product || product.status === 'out_of_stock') {
+        if (!snap.exists || !product || product.status === 'out_of_stock' || product.status === 'draft') {
           return res.status(409).json({ error: `${product?.name || 'An item'} is no longer available.` });
         }
         if (typeof product.stock === 'number' && product.stock < quantity) {
@@ -250,6 +334,9 @@ export function createApp() {
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 
+      const paidOrder = { ...order, status: 'PAID' };
+      await Promise.all([emailOrderStatus(orderID, paidOrder, 'PAID'), emailStoreOwnerNewOrder(orderID, paidOrder)]);
+
       // Reduce stock where the product tracks it.
       await Promise.all(order.items.map(async (item: any) => {
         const ref = db.collection('products').doc(item.productId);
@@ -323,14 +410,50 @@ export function createApp() {
         headers: { 'CJ-Access-Token': token },
       });
       if (response.data.success && response.data.data?.trackingNumber) {
-        await db.collection('orders').doc(orderId).update({
+        const ref = db.collection('orders').doc(String(orderId));
+        const before = (await ref.get()).data();
+        await ref.update({
           trackingNumber: response.data.data.trackingNumber,
           status: 'SHIPPED',
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
+        if (before && before.status !== 'SHIPPED') {
+          await emailOrderStatus(String(orderId), { ...before, trackingNumber: response.data.data.trackingNumber }, 'SHIPPED');
+        }
         return res.json({ success: true, tracking: response.data.data.trackingNumber });
       }
       res.json({ success: false, message: 'Tracking not available yet' });
+    } catch (error: any) {
+      res.status(500).json({ error: errorMessage(error) });
+    }
+  });
+
+
+  // Store team updates an order by hand (for products you send yourself).
+  app.post('/api/orders/:id/status', requireAdmin, async (req, res) => {
+    try {
+      const allowed = ['PROCESSING', 'SHIPPED', 'COMPLETED', 'CANCELLED'];
+      const status = String(req.body.status || '');
+      if (!allowed.includes(status)) return res.status(400).json({ error: 'Choose a valid status.' });
+      const trackingNumber = typeof req.body.trackingNumber === 'string' ? req.body.trackingNumber.trim().slice(0, 100) : '';
+      const carrier = typeof req.body.carrier === 'string' ? req.body.carrier.trim().slice(0, 60) : '';
+      const notify = req.body.notify !== false;
+
+      const ref = db.collection('orders').doc(String(req.params.id));
+      const snap = await ref.get();
+      const order = snap.data();
+      if (!snap.exists || !order) return res.status(404).json({ error: 'Order not found.' });
+      if (order.status === 'PENDING') return res.status(409).json({ error: 'This order was never paid.' });
+
+      const update: Record<string, any> = { status, updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+      if (trackingNumber) update.trackingNumber = trackingNumber;
+      if (carrier) update.carrier = carrier;
+      await ref.update(update);
+
+      if (notify && order.status !== status) {
+        await emailOrderStatus(snap.id, { ...order, ...update }, status);
+      }
+      res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ error: errorMessage(error) });
     }
@@ -361,6 +484,30 @@ export function createApp() {
   });
 
   // ------------------------------------------------------------------- AI
+  // Variants of one CJ product, so the store team can link the right one.
+  app.post('/api/supplier/cj/product', requireAdmin, async (req, res) => {
+    try {
+      const token = await getActiveCJToken();
+      if (!token) return res.status(503).json({ error: 'Connect CJ Dropshipping first.' });
+      const pid = String(req.body.pid || '');
+      if (!pid) return res.status(400).json({ error: 'Product ID required.' });
+      const response = await axios.get(`${CJ_API_URL}/product/query?pid=${encodeURIComponent(pid)}`, {
+        headers: { 'CJ-Access-Token': token },
+      });
+      if (!response.data.success) return res.status(502).json({ error: response.data.message || 'CJ did not return this product.' });
+      const p = response.data.data || {};
+      res.json({
+        pid: p.pid,
+        name: p.productNameEn,
+        description: p.description || '',
+        images: (Array.isArray(p.productImageSet) ? p.productImageSet : [p.productImage]).filter(Boolean).slice(0, 8),
+        variants: (p.variants || []).map((v: any) => ({ vid: v.vid, name: v.variantNameEn || v.variantKey || v.vid, cost: Number(v.variantSellPrice) || null })),
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: errorMessage(error) });
+    }
+  });
+
   app.post('/api/ai/generate-description', requireAdmin, async (req, res) => {
     try {
       const { productName, targetMarket = 'UK' } = req.body;
