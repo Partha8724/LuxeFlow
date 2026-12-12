@@ -4,12 +4,13 @@ import { Search, Loader2, PackageOpen } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useProducts } from '../hooks/useProducts';
 import ProductCard from '../components/ProductCard';
+import { FeaturedReel } from '../components/motion/FeaturedReel';
 import { usePageMeta } from '../hooks/usePageMeta';
 
 type Sort = 'newest' | 'price-asc' | 'price-desc' | 'name';
 
 export default function Shop() {
-  const { products, loading, error } = useProducts();
+  const { products, loading, error, isSample } = useProducts();
   const [params, setParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState(params.get('q') ?? '');
   const filterCategory = params.get('category') ?? 'All';
@@ -53,45 +54,59 @@ export default function Shop() {
     }
   }, [products, searchTerm, filterCategory, inStockOnly, sort]);
 
-  return (
-    <div className="pt-36 px-6 md:px-12 pb-32 max-w-[1400px] mx-auto min-h-screen">
-      <header className="mb-16 space-y-10">
-        <div>
-          <p className="text-xs uppercase tracking-[0.3em] text-luxury-gold mb-4">The collection</p>
-          <h1 className="text-5xl md:text-7xl font-display font-light tracking-tight">Shop all</h1>
-        </div>
+  const filtering = Boolean(searchTerm.trim()) || filterCategory !== 'All' || inStockOnly || sort !== 'newest';
+  const featured = products.filter((p) => p.status === 'active' && p.images.length > 0).slice(0, 6);
+  const chip = (active: boolean) =>
+    cn(
+      'px-4 py-2 text-sm whitespace-nowrap border transition-colors',
+      active ? 'bg-luxury-white text-luxury-black border-luxury-white' : 'border-white/15 text-luxury-white/70 hover:text-luxury-white hover:border-white/40',
+    );
 
-        <div className="flex flex-col lg:flex-row gap-6 lg:items-center justify-between">
-          <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+  return (
+    <div className="min-h-screen">
+      {/* Opening */}
+      <header className="relative pt-32 md:pt-40 pb-12 px-6 md:px-12 max-w-[1400px] mx-auto">
+        <div aria-hidden className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 45% 60% at 20% 0%, rgb(255 243 214 / 0.08), transparent 70%)' }} />
+        <h1 className="relative font-display font-bold text-6xl md:text-8xl tracking-[-0.04em] leading-[0.92] text-luxury-white">The collection</h1>
+        <p className="relative mt-5 text-luxury-white/60 max-w-md">
+          {loading ? 'Lighting the cases…' : `${products.length} ${products.length === 1 ? 'piece' : 'pieces'}, each chosen one at a time and delivered with tracking.`}
+        </p>
+        {isSample && (
+          <p className="relative mt-6 inline-block border border-luxury-gold/30 bg-luxury-gold/5 px-4 py-3 text-sm text-luxury-white/75 max-w-xl">
+            These are sample pieces that show how the store works. They are not for sale; real products appear here the moment they are published.
+          </p>
+        )}
+      </header>
+
+      {/* Featured row that glides sideways as you scroll */}
+      {!loading && !filtering && featured.length >= 4 && <FeaturedReel products={featured} title="Featured" />}
+
+      {/* Filters stay in reach while you browse */}
+      <div className="sticky top-16 z-30 bg-luxury-black/85 backdrop-blur-xl border-y border-white/[0.06]">
+        <div className="max-w-[1400px] mx-auto px-6 md:px-12 py-3 flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
+          <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] -mx-1 px-1" role="toolbar" aria-label="Filter by kind">
             {categories.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setParam('category', cat === 'All' ? null : cat)}
-                className={cn(
-                  'px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors',
-                  filterCategory === cat ? 'bg-white text-black' : 'bg-white/5 text-gray-300 hover:bg-white/10',
-                )}
-              >
+              <button key={cat} onClick={() => setParam('category', cat === 'All' ? null : cat)} aria-pressed={filterCategory === cat} className={chip(filterCategory === cat)}>
                 {cat}
               </button>
             ))}
           </div>
-
           <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-            <div className="relative sm:w-72">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={16} />
+            <label className="relative sm:w-64">
+              <span className="sr-only">Search the collection</span>
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" size={16} />
               <input
                 type="search"
-                placeholder="Search products"
+                placeholder="Search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full rounded-full bg-white/5 border border-white/10 py-2.5 pl-11 pr-4 text-sm outline-none focus:border-luxury-gold transition-colors"
+                className="w-full bg-white/[0.04] border border-white/15 py-2 pl-10 pr-4 text-sm outline-none focus:border-luxury-gold transition-colors"
               />
-            </div>
+            </label>
             <select
               value={sort}
               onChange={(e) => setParam('sort', e.target.value === 'newest' ? null : e.target.value)}
-              className="rounded-full bg-white/5 border border-white/10 py-2.5 px-4 text-sm outline-none focus:border-luxury-gold"
+              className="bg-white/[0.04] border border-white/15 py-2 px-3 text-sm outline-none focus:border-luxury-gold"
               aria-label="Sort products"
             >
               <option value="newest">Newest</option>
@@ -100,32 +115,41 @@ export default function Shop() {
               <option value="name">Name</option>
             </select>
             <label className="flex items-center gap-2 text-sm text-gray-300 whitespace-nowrap">
-              <input type="checkbox" checked={inStockOnly} onChange={(e) => setParam('stock', e.target.checked ? '1' : null)} className="accent-[#D4AF37]" />
+              <input type="checkbox" checked={inStockOnly} onChange={(e) => setParam('stock', e.target.checked ? '1' : null)} className="accent-[#B8995A]" />
               In stock only
             </label>
           </div>
         </div>
-      </header>
+      </div>
 
-      {loading ? (
-        <div className="py-40 flex justify-center text-gray-500"><Loader2 className="animate-spin" /></div>
-      ) : error ? (
-        <p className="py-40 text-center text-gray-400">{error}</p>
-      ) : products.length === 0 ? (
-        <div className="py-40 flex flex-col items-center text-center gap-4 text-gray-400">
-          <PackageOpen size={40} strokeWidth={1} />
-          <p>New pieces are on their way. Please check back soon.</p>
-        </div>
-      ) : filtered.length === 0 ? (
-        <p className="py-32 text-center text-gray-400">Nothing matches your search. Try another word or category.</p>
-      ) : (
-        <>
-          <p className="text-sm text-gray-500 mb-8">{filtered.length} {filtered.length === 1 ? 'product' : 'products'}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-16">
-            {filtered.map((product, idx) => <ProductCard key={product.id} product={product} index={idx} />)}
+      {/* Everything */}
+      <section className="px-6 md:px-12 pt-14 pb-32 max-w-[1400px] mx-auto">
+        {loading ? (
+          <div className="py-40 flex justify-center text-gray-500"><Loader2 className="animate-spin" /></div>
+        ) : error ? (
+          <p className="py-40 text-center text-gray-400">{error}</p>
+        ) : products.length === 0 ? (
+          <div className="py-40 flex flex-col items-center text-center gap-4 text-gray-400">
+            <PackageOpen size={40} strokeWidth={1} />
+            <p>New pieces are on their way. Please check back soon.</p>
           </div>
-        </>
-      )}
+        ) : filtered.length === 0 ? (
+          <div className="py-32 text-center">
+            <p className="text-gray-400">Nothing matches your search.</p>
+            <button onClick={() => { setSearchTerm(''); setParams(new URLSearchParams(), { replace: true }); }} className="mt-4 text-luxury-gold underline underline-offset-4">
+              Clear search and filters
+            </button>
+          </div>
+        ) : (
+          <>
+            <h2 className="font-display font-bold text-3xl md:text-5xl tracking-[-0.03em] mb-3">{filterCategory === 'All' ? 'Everything' : filterCategory}</h2>
+            <p className="text-sm text-gray-500 mb-12">{filtered.length} {filtered.length === 1 ? 'piece' : 'pieces'}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-16">
+              {filtered.map((product, idx) => <ProductCard key={product.id} product={product} index={idx} />)}
+            </div>
+          </>
+        )}
+      </section>
     </div>
   );
 }

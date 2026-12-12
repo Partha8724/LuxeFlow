@@ -39,7 +39,7 @@ export default function ProductCard({ product, index = 0 }: { product: Product; 
         </Link>
 
         <span className="absolute top-4 left-4 z-10 text-xs bg-luxury-black/70 backdrop-blur px-2.5 py-1 text-luxury-white/80">
-          {soldOut ? 'Sold out' : product.category}
+          {soldOut ? 'Sold out' : product.sample ? `Sample · ${product.category}` : product.category}
         </span>
 
         <button
@@ -50,7 +50,7 @@ export default function ProductCard({ product, index = 0 }: { product: Product; 
           <Heart size={16} className={saved ? 'fill-luxury-gold text-luxury-gold' : 'text-white'} />
         </button>
 
-        {!soldOut && (
+        {!soldOut && !product.sample && (
           <button
             onClick={() => addToCart(product)}
             className="absolute bottom-4 right-4 z-10 flex items-center gap-2 rounded-full bg-white text-black pl-4 pr-5 py-2.5 text-xs font-medium opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus:opacity-100 focus:translate-y-0 transition-all duration-300 shadow-lg"
