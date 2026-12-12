@@ -1,219 +1,138 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Search, Package, MapPin, Truck, CheckCircle2, ShieldCheck, Globe, Clock, ArrowRight, Zap } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { cn } from '../lib/utils';
+import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
+import { Search, Loader2, Check, Package } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { useAuth } from '../contexts/AuthContext';
+import { cn, formatCurrency } from '../lib/utils';
+import { ORDER_STEPS, orderDate, statusLabel, stepIndex } from '../lib/orders';
+import { usePageMeta } from '../hooks/usePageMeta';
 
 export default function Track() {
-  const navigate = useNavigate();
-  const [trackingId, setTrackingId] = useState('');
-  const [result, setResult] = useState<any>(null);
+  const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [orderId, setOrderId] = useState(params.get('order') ?? '');
+  const [order, setOrder] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleTrack = () => {
-    if (!trackingId) return;
+  usePageMeta('Track your order');
+
+  const lookup = async (id: string) => {
+    const clean = id.trim();
+    if (!clean || !user) return;
     setLoading(true);
-    // Simulate high-tech backend lookup
-    setTimeout(() => {
-      setResult({
-        id: trackingId.toUpperCase(),
-        status: 'IN TRANSIT',
-        location: 'Global Distribution Hub - Shenzhen',
-        eta: 'May 18, 2026',
-        steps: [
-          { status: 'Order Verified', time: 'May 14, 2026 - 09:12', completed: true },
-          { status: 'Neural Quality Assurance', time: 'May 14, 2026 - 14:00', completed: true },
-          { status: 'Dispatch to Global Hub', time: 'May 15, 2026 - 02:45', completed: true },
-          { status: 'Carrier Assignment (Air Matrix)', time: 'May 15, 2026 - 22:10', completed: false },
-          { status: 'Customs Clearance Protocol', time: 'Pending', completed: false }
-        ]
-      });
+    setError(null);
+    setOrder(null);
+    try {
+      const snap = await getDoc(doc(db, 'orders', clean));
+      if (!snap.exists()) throw new Error('missing');
+      setOrder({ id: snap.id, ...snap.data() });
+      setParams({ order: clean }, { replace: true });
+    } catch {
+      // Firestore refuses orders that belong to someone else, which also lands here.
+      setError("We couldn't find that order on your account. Check the order number in your confirmation.");
+    } finally {
       setLoading(false);
-    }, 2000);
+    }
   };
 
-  return (
-    <div className="min-h-screen bg-black pt-40 px-6 pb-32">
-      <div className="max-w-4xl mx-auto">
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center mb-24"
-        >
-          <div className="text-luxury-gold text-[10px] uppercase tracking-[0.8em] font-black mb-6">Logistics Matrix</div>
-          <h1 className="text-6xl md:text-8xl font-display font-medium text-white tracking-tighter mb-8 italic">
-            SECURE <span className="text-luxury-gold not-italic">TRACKING</span>
-          </h1>
-          <p className="text-gray-500 text-[11px] uppercase tracking-[0.4em] max-w-lg mx-auto leading-relaxed">
-            Real-time satellite surveillance of your global procurement. Encrypted end-to-end.
-          </p>
-        </motion.div>
+  useEffect(() => {
+    if (user && params.get('order')) lookup(params.get('order')!);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
-        {/* Search Bar */}
-        <div className="relative mb-24 max-w-2xl mx-auto">
-          <input 
-            type="text"
-            placeholder="ENTER TRANSMISSION ID (e.g. LUXE-8829-X)"
-            value={trackingId}
-            onChange={(e) => setTrackingId(e.target.value)}
-            className="w-full bg-[#080808] border border-white/10 p-8 pl-16 text-white font-mono text-sm tracking-widest placeholder:text-gray-700 focus:outline-none focus:border-luxury-gold/50 transition-all shadow-2xl"
-          />
-          <Search className="absolute left-6 top-1/2 -translate-y-1/2 text-gray-700" size={24} />
-          <button 
-            onClick={handleTrack}
-            disabled={loading || !trackingId}
-            className="absolute right-4 top-1/2 -translate-y-1/2 bg-white text-black px-8 py-3 text-[10px] uppercase tracking-widest font-black hover:bg-luxury-gold hover:text-white transition-all disabled:opacity-30 flex items-center gap-3"
-          >
-            {loading ? 'CALCULATING...' : 'INITIALIZE'} <ArrowRight size={14} />
-          </button>
+  const current = order ? stepIndex(order.status) : -1;
+  const created = order ? orderDate(order) : null;
+
+  return (
+    <div className="min-h-screen pt-36 px-6 pb-32">
+      <div className="max-w-3xl mx-auto">
+        <div className="text-center mb-16">
+          <p className="text-xs uppercase tracking-[0.3em] text-luxury-gold mb-4">Order tracking</p>
+          <h1 className="text-5xl md:text-7xl font-display font-light tracking-tight mb-6">Where's my order?</h1>
+          <p className="text-gray-400">Enter the order number from your confirmation.</p>
         </div>
 
-        <AnimatePresence mode="wait">
-          {loading ? (
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex flex-col items-center gap-12"
-            >
-              <div className="relative w-24 h-24">
-                <div className="absolute inset-0 border-2 border-luxury-gold/20 rounded-full" />
-                <motion.div 
-                  className="absolute inset-0 border-t-2 border-luxury-gold rounded-full"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                />
-                <Globe className="absolute inset-0 m-auto text-luxury-gold animate-pulse" size={32} />
-              </div>
-              <div className="space-y-4 text-center">
-                <p className="text-luxury-gold text-[10px] uppercase tracking-[0.6em] font-black">Syncing with Orbital Carriers</p>
-                <div className="flex gap-2">
-                  {[0, 1, 2].map((i) => (
-                    <motion.div 
-                      key={i}
-                      className="w-1.5 h-1.5 bg-luxury-gold rounded-full"
-                      animate={{ opacity: [0.2, 1, 0.2] }}
-                      transition={{ duration: 1, delay: i * 0.2, repeat: Infinity }}
-                    />
-                  ))}
-                </div>
-              </div>
-            </motion.div>
-          ) : result ? (
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="grid grid-cols-1 md:grid-cols-12 gap-12"
-            >
-              {/* Main Status */}
-              <div className="md:col-span-12 bg-[#080808] border border-white/5 p-12 relative overflow-hidden flex flex-col md:flex-row justify-between gap-12">
-                <div className="absolute top-0 right-0 p-8 opacity-5">
-                   <Package size={200} />
-                </div>
-                
-                <div className="relative z-10">
-                   <p className="text-[10px] text-gray-500 uppercase tracking-[0.4em] font-black mb-4">Current Status</p>
-                   <h2 className="text-5xl font-display text-white tracking-tighter italic flex items-center gap-6">
-                     {result.status} <Zap className="text-luxury-gold fill-luxury-gold" size={32} />
-                   </h2>
-                   <div className="mt-8 flex gap-8">
-                      <div>
-                        <p className="text-[9px] text-gray-600 uppercase tracking-widest mb-1">Expected Delivery</p>
-                        <p className="text-xl font-display text-luxury-gold">{result.eta}</p>
-                      </div>
-                      <div className="w-px bg-white/10" />
-                      <div>
-                        <p className="text-[9px] text-gray-600 uppercase tracking-widest mb-1">Carrier Network</p>
-                        <p className="text-xl font-display text-white">SKY-VECTOR 9</p>
-                      </div>
-                   </div>
+        {!user ? (
+          <div className="text-center rounded-2xl border border-white/10 bg-white/[0.02] p-10">
+            <p className="text-gray-300 mb-6">Please sign in to see your orders.</p>
+            <Link to="/auth" className="inline-block rounded-full bg-white text-black px-8 py-3 text-sm font-medium hover:bg-luxury-gold hover:text-white transition-colors">Sign in</Link>
+          </div>
+        ) : (
+          <>
+            <form onSubmit={(e) => { e.preventDefault(); lookup(orderId); }} className="relative mb-6">
+              <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-gray-500" size={18} />
+              <input
+                value={orderId}
+                onChange={(e) => setOrderId(e.target.value)}
+                placeholder="Order number"
+                className="w-full rounded-full bg-white/[0.03] border border-white/10 py-4 pl-14 pr-36 font-mono text-sm outline-none focus:border-luxury-gold"
+              />
+              <button disabled={loading || !orderId.trim()} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-white text-black px-6 py-2.5 text-sm font-medium disabled:opacity-40">
+                {loading ? <Loader2 size={16} className="animate-spin" /> : 'Track'}
+              </button>
+            </form>
+            <p className="text-center text-sm text-gray-500 mb-16">Or see everything in <Link to="/orders" className="underline underline-offset-4 hover:text-white">your orders</Link>.</p>
+
+            {error && <p className="text-center text-sm text-red-300">{error}</p>}
+
+            {order && (
+              <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="rounded-3xl border border-white/10 bg-white/[0.02] p-8 md:p-10 space-y-10">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                  <div>
+                    <p className="text-xs text-gray-500 font-mono mb-2">{order.id}</p>
+                    <h2 className="text-3xl font-display">{statusLabel(order.status)}</h2>
+                    {created && <p className="text-sm text-gray-500 mt-1">Ordered {created.toLocaleDateString()}</p>}
+                  </div>
+                  <p className="text-xl">{formatCurrency(order.total, order.currency)}</p>
                 </div>
 
-                <div className="relative z-10 flex flex-col justify-between items-start md:items-end text-left md:text-right">
-                   <div className="bg-luxury-gold/10 border border-luxury-gold/30 px-6 py-3 rounded-full mb-8">
-                      <p className="text-[9px] text-luxury-gold uppercase tracking-[0.3em] font-black flex items-center gap-3">
-                        <ShieldCheck size={14} /> Identity Verified
-                      </p>
-                   </div>
-                   <div className="space-y-2">
-                     <p className="text-[10px] text-gray-500 uppercase tracking-[0.4em] font-black">Transmission ID</p>
-                     <p className="text-sm font-mono text-white tracking-widest font-black">{result.id}</p>
-                   </div>
-                </div>
-              </div>
-
-              {/* Steps */}
-              <div className="md:col-span-7 bg-[#080808] border border-white/5 p-12">
-                 <h3 className="text-xs font-black uppercase tracking-[0.5em] text-white mb-12 border-b border-white/5 pb-8">Temporal Log</h3>
-                 <div className="space-y-12">
-                    {result.steps.map((step: any, idx: number) => (
-                      <div key={idx} className="flex gap-8 relative group">
-                        {idx !== result.steps.length - 1 && (
-                          <div className={cn(
-                            "absolute left-4 top-10 w-0.5 h-12",
-                            step.completed ? "bg-luxury-gold" : "bg-white/5"
-                          )} />
-                        )}
-                        <div className={cn(
-                          "w-8 h-8 rounded-full border flex items-center justify-center flex-shrink-0 transition-all duration-500",
-                          step.completed ? "bg-luxury-gold border-luxury-gold text-black shadow-[0_0_20px_rgba(212,175,55,0.4)]" : "bg-transparent border-white/10 text-gray-700"
-                        )}>
-                          <CheckCircle2 size={16} />
+                {current >= 0 && (
+                  <ol className="grid grid-cols-4 gap-2">
+                    {ORDER_STEPS.map((step, i) => (
+                      <li key={step.status} className="space-y-3">
+                        <div className={cn('h-1 rounded-full', i <= current ? 'bg-luxury-gold' : 'bg-white/10')} />
+                        <div className="flex items-center gap-2 text-xs">
+                          {i <= current && <Check size={12} className="text-luxury-gold" />}
+                          <span className={i <= current ? 'text-white' : 'text-gray-500'}>{step.label}</span>
                         </div>
-                        <div className="flex-1 pb-4">
-                           <p className={cn(
-                             "text-[10px] uppercase tracking-widest font-black transition-colors duration-500",
-                             step.completed ? "text-white" : "text-gray-700"
-                           )}>{step.status}</p>
-                           <p className="text-[10px] font-mono text-gray-600 mt-2">{step.time}</p>
-                        </div>
-                      </div>
+                      </li>
                     ))}
-                 </div>
-              </div>
+                  </ol>
+                )}
 
-              {/* Map/Context */}
-              <div className="md:col-span-5 space-y-8">
-                 <div className="bg-[#080808] border border-white/5 p-10 h-[300px] relative overflow-hidden group">
-                    <div className="absolute inset-0 opacity-20 group-hover:scale-110 transition-transform duration-[10s]">
-                       {/* Mock Map Background */}
-                       <div className="w-full h-full bg-[radial-gradient(circle_at_center,_#222_1px,_transparent_1px)] [background-size:20px_20px]" />
-                    </div>
-                    <div className="relative z-10 space-y-6">
-                        <MapPin className="text-luxury-gold" size={32} strokeWidth={1} />
-                        <div>
-                          <p className="text-[10px] text-gray-600 uppercase tracking-widest font-black mb-2">Last Reported Position</p>
-                          <p className="text-xl font-display text-white italic">{result.location}</p>
-                        </div>
-                    </div>
-                    <div className="absolute bottom-8 left-8 flex items-center gap-4 text-green-500 animate-pulse">
-                       <div className="w-2 h-2 bg-green-500 rounded-full" />
-                       <span className="text-[10px] uppercase tracking-widest font-black">Satellite Online</span>
-                    </div>
-                 </div>
+                {order.trackingNumber ? (
+                  <div className="rounded-2xl bg-white/[0.03] p-5">
+                    <p className="text-xs text-gray-500 mb-1">Courier tracking number</p>
+                    <p className="font-mono text-lg">{order.trackingNumber}</p>
+                  </div>
+                ) : (
+                  current >= 0 && current < 2 && <p className="text-sm text-gray-400">You'll see a courier tracking number here once your order ships.</p>
+                )}
 
-                 <div className="bg-luxury-gold/5 border border-luxury-gold/20 p-10 space-y-6">
-                    <Clock className="text-luxury-gold" size={32} />
-                    <p className="text-[10px] text-gray-400 uppercase tracking-[0.3em] leading-relaxed">
-                      Your acquisition is currently moving through core distribution logic. Architectural alignment with your delivery coordinates is 98% complete.
-                    </p>
-                    <button className="text-[10px] uppercase tracking-[0.4em] font-black text-luxury-gold hover:text-white transition-colors flex items-center gap-4">
-                      Notify Local Courier <ArrowRight size={14} />
-                    </button>
-                 </div>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div 
-               initial={{ opacity: 0 }}
-               animate={{ opacity: 1 }}
-               className="bg-[#080808] border border-white/5 p-20 text-center space-y-8"
-            >
-               <Truck size={64} strokeWidth={0.5} className="mx-auto text-gray-800" />
-               <p className="text-[11px] text-gray-600 uppercase tracking-[0.4em] font-black">Waiting for Authorization...</p>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                <ul className="divide-y divide-white/5">
+                  {(order.items ?? []).map((item: any) => (
+                    <li key={item.productId} className="flex items-center gap-4 py-4">
+                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-white/5 shrink-0">
+                        {item.image ? <img src={item.image} alt="" className="w-full h-full object-cover" /> : <Package className="m-4 text-gray-600" size={20} />}
+                      </div>
+                      <span className="flex-1 text-sm">{item.name} × {item.quantity}</span>
+                      <span className="text-sm">{formatCurrency(item.price * item.quantity, order.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                {order.shippingAddress && (
+                  <p className="text-sm text-gray-500">
+                    Delivering to {order.shippingAddress.name}, {order.shippingAddress.street}, {order.shippingAddress.city} {order.shippingAddress.postcode}, {order.shippingAddress.country}
+                  </p>
+                )}
+              </motion.div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

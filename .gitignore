@@ -14,3 +14,5 @@ firebase-service-account.json
 *.key
 *.cert
 !.env.example
+dist-server/
+.vercel

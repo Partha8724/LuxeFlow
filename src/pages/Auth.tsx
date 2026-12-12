@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
-import { ShieldCheck, Mail, Lock, User, ArrowRight, Github, Chrome, AlertCircle, Sparkles, RefreshCcw } from 'lucide-react';
+import { ShieldCheck, Mail, Lock, User, ArrowRight, Chrome, AlertCircle, RefreshCcw } from 'lucide-react';
+import { auth } from '../lib/firebase';
+import { usePageMeta } from '../hooks/usePageMeta';
 import { cn } from '../lib/utils';
 
 export default function Auth() {
@@ -11,8 +13,24 @@ export default function Auth() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { signInWithGoogle, signInWithEmail, signUpWithEmail, error, clearError } = useAuth();
+  const [notice, setNotice] = useState<string | null>(null);
+  const { signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, error, clearError } = useAuth();
   const navigate = useNavigate();
+  usePageMeta(isLogin ? 'Sign in' : 'Create an account');
+
+  const handleReset = async () => {
+    setNotice(null);
+    if (!email) {
+      setNotice('Enter your email above, then choose "Forgot password" again.');
+      return;
+    }
+    try {
+      await resetPassword(email);
+      setNotice('We have emailed you a link to reset your password.');
+    } catch {
+      // The error message is shown by the auth context.
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,7 +52,7 @@ export default function Auth() {
   const handleGoogleSignIn = async () => {
     try {
       await signInWithGoogle();
-      navigate('/shop');
+      if (auth.currentUser) navigate('/shop');
     } catch (err) {
       console.error(err);
     }
@@ -57,17 +75,14 @@ export default function Auth() {
             LUXE<span className="text-luxury-gold italic">DOOW</span>
           </Link>
           <h1 className="text-5xl md:text-7xl font-display font-bold mb-6 tracking-tight text-white">
-            {isLogin ? 'Welcome Back.' : 'Join the Elite.'}
+            {isLogin ? 'Welcome back.' : 'Create your account.'}
           </h1>
           <p className="text-gray-400 text-xs uppercase tracking-[0.6em] font-medium opacity-60">
-            {isLogin ? 'Access your private procurement tier' : 'Establish your global trade identity'}
+            {isLogin ? 'Sign in to check out, track orders and see saved items' : 'Save your address, follow orders and keep favourites'}
           </p>
         </div>
 
         <div className="bg-[#080808] border border-white/[0.08] p-10 md:p-14 shadow-[0_40px_100px_rgba(0,0,0,0.5)] backdrop-blur-3xl relative group">
-          <div className="absolute top-0 right-0 p-8">
-            <Sparkles size={24} className="text-luxury-gold/40" />
-          </div>
 
           <form onSubmit={handleSubmit} className="space-y-8">
             <AnimatePresence mode="wait">
@@ -78,7 +93,7 @@ export default function Auth() {
                   exit={{ opacity: 0, y: -10 }}
                   className="space-y-3"
                 >
-                  <label className="text-[10px] uppercase tracking-[0.4em] text-gray-500 font-bold ml-1">Full Designation</label>
+                  <label className="text-[10px] uppercase tracking-[0.4em] text-gray-500 font-bold ml-1">Full name</label>
                   <div className="relative">
                     <User className="absolute left-5 top-1/2 -translate-y-1/2 text-gray-600" size={18} />
                     <input 
@@ -87,7 +102,7 @@ export default function Auth() {
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Alexander Knight"
+                      placeholder="Your name"
                       className="w-full bg-white/[0.02] border border-white/10 p-5 pl-14 text-sm outline-none focus:border-luxury-gold focus:bg-white/[0.04] transition-all text-white placeholder:text-gray-800 font-medium"
                     />
                   </div>
@@ -96,7 +111,7 @@ export default function Auth() {
             </AnimatePresence>
 
             <div className="space-y-3">
-              <label className="text-[10px] uppercase tracking-[0.4em] text-gray-500 font-bold ml-1">Universal ID</label>
+              <label className="text-[10px] uppercase tracking-[0.4em] text-gray-500 font-bold ml-1">Email</label>
               <div className="relative">
                 <Mail className="absolute left-5 top-1/2 -translate-y-1/2 text-gray-600" size={18} />
                 <input 
@@ -105,14 +120,14 @@ export default function Auth() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@maison.com"
+                  placeholder="you@example.com"
                   className="w-full bg-white/[0.02] border border-white/10 p-5 pl-14 text-sm outline-none focus:border-luxury-gold focus:bg-white/[0.04] transition-all text-white placeholder:text-gray-800 font-medium"
                 />
               </div>
             </div>
 
             <div className="space-y-3">
-              <label className="text-[10px] uppercase tracking-[0.4em] text-gray-500 font-bold ml-1">Maison Passkey</label>
+              <label className="text-[10px] uppercase tracking-[0.4em] text-gray-500 font-bold ml-1">Password</label>
               <div className="relative">
                 <Lock className="absolute left-5 top-1/2 -translate-y-1/2 text-gray-600" size={18} />
                 <input 
@@ -126,6 +141,14 @@ export default function Auth() {
                 />
               </div>
             </div>
+
+            {isLogin && (
+              <div className="text-right -mt-4">
+                <button type="button" onClick={handleReset} className="text-xs text-gray-500 hover:text-white underline-offset-4 hover:underline">Forgot password?</button>
+              </div>
+            )}
+
+            {notice && <p className="text-xs text-gray-300">{notice}</p>}
 
             {error && (
               <motion.div 
@@ -148,7 +171,7 @@ export default function Auth() {
                 <RefreshCcw className="animate-spin" size={18} />
               ) : (
                 <>
-                  {isLogin ? 'Enter The Archive' : 'Establish Identity'}
+                  {isLogin ? 'Sign in' : 'Create account'}
                   <ArrowRight size={16} className="group-hover/btn:translate-x-2 transition-transform duration-500" />
                 </>
               )}
@@ -161,18 +184,14 @@ export default function Auth() {
             <div className="h-px flex-1 bg-white/5" />
           </div>
 
-          <div className="grid grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 gap-6">
             <button 
               id="auth-google"
               onClick={handleGoogleSignIn}
               className="py-5 border border-white/5 bg-white/[0.01] hover:bg-white/[0.04] hover:border-white/20 transition-all flex items-center justify-center gap-4 text-gray-400 hover:text-white group"
             >
               <Chrome size={20} className="group-hover:text-luxury-gold transition-colors" />
-              <span className="text-[10px] uppercase tracking-[0.3em] font-bold">Google</span>
-            </button>
-            <button className="py-5 border border-white/5 bg-white/[0.01] flex items-center justify-center gap-4 text-gray-700 opacity-40 cursor-not-allowed">
-              <Github size={20} />
-              <span className="text-[10px] uppercase tracking-[0.3em] font-bold">Github</span>
+              <span className="text-[10px] uppercase tracking-[0.3em] font-bold">Continue with Google</span>
             </button>
           </div>
 
@@ -183,7 +202,7 @@ export default function Auth() {
               className="text-[10px] uppercase tracking-[0.4em] text-gray-500 hover:text-luxury-gold transition-all font-bold"
             >
               <span className="inline-block border-b border-transparent hover:border-luxury-gold pb-1">
-                {isLogin ? "No identity recorded? Commence Registration" : "Identity already verified? Sign In"}
+                {isLogin ? "New here? Create an account" : "Already have an account? Sign in"}
               </span>
             </button>
           </div>
@@ -191,7 +210,7 @@ export default function Auth() {
 
         <div className="mt-16 flex items-center justify-center gap-4 text-gray-700">
           <ShieldCheck size={16} className="text-luxury-gold/40" />
-          <span className="text-[9px] uppercase tracking-[0.5em] font-medium">Billion-Dollar Tier Security Standard Active</span>
+          <span className="text-[10px] tracking-[0.2em]">Sign-in is handled securely by Google Firebase.</span>
         </div>
       </motion.div>
     </div>

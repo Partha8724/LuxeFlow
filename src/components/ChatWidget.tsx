@@ -56,27 +56,11 @@ export default function ChatWidget() {
       await addDoc(collection(db, 'customer_chats'), {
         text,
         senderId: user.uid,
-        senderName: user.displayName || 'Architect',
-        participants: [user.uid, 'ADMIN_ID'], // In a real app, this would be a specific admin or a general inbox
+        senderName: user.displayName || user.email || 'Customer',
+        participants: [user.uid, 'SUPPORT'],
         timestamp: Timestamp.now(),
         isAI: false
       });
-
-      // Simulate AI Bot Initial Response for "Fully Enterprise" feel
-      if (messages.length === 0) {
-        setLoading(true);
-        setTimeout(async () => {
-          await addDoc(collection(db, 'customer_chats'), {
-            text: "Welcome to Luxe Doow Concierge. An elite partner has been alerted and will be with you shortly. How may I assist your procurement today?",
-            senderId: 'SYSTEM_BOT',
-            senderName: 'Maison Bot',
-            participants: [user.uid, 'ADMIN_ID'],
-            timestamp: Timestamp.now(),
-            isAI: true
-          });
-          setLoading(false);
-        }, 1500);
-      }
     } catch (err) {
       console.error(err);
     }
@@ -102,7 +86,7 @@ export default function ChatWidget() {
                     <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-white rounded-full" />
                   </div>
                   <div>
-                    <h4 className="text-[10px] uppercase tracking-widest font-bold">Maison Concierge</h4>
+                    <h4 className="text-[10px] uppercase tracking-widest font-bold">Luxe Doow support</h4>
                     <p className="text-[8px] uppercase tracking-widest text-gray-500">Global Priority Support</p>
                   </div>
                </div>

@@ -15,8 +15,20 @@ export interface Product {
   category: string;
   status: 'active' | 'out_of_stock';
   supplier: 'CJ' | 'Spocket' | 'Direct';
+  supplierId?: string;
   externalId?: string;
+  stock?: number;
   variants?: ProductVariant[];
+  createdAt?: { seconds: number };
+}
+
+export interface ShippingAddress {
+  name: string;
+  street: string;
+  city: string;
+  postcode: string;
+  country: string;
+  phone?: string;
 }
 
 export interface UserProfile {
