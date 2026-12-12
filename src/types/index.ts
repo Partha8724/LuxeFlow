@@ -1,8 +1,26 @@
+/** One option of a product (a size, colour or finish). */
 export interface ProductVariant {
-  sku: string;
-  size?: string;
-  color?: string;
-  priceModifier?: number;
+  id: string;
+  /** What the customer picks, e.g. "Black, 40 mm". */
+  name: string;
+  /** Overrides the product price when set. */
+  price?: number;
+  /** CJ variant ID (vid) used to place this option's order with CJ. */
+  externalId?: string;
+  /** Optional stock for this option only. */
+  stock?: number;
+}
+
+/** A close-up shown on the product page: a photo with a short caption. */
+export interface ProductDetailBlock {
+  image: string;
+  title: string;
+  text: string;
+}
+
+export interface ProductSpec {
+  label: string;
+  value: string;
 }
 
 export interface Product {
@@ -21,6 +39,15 @@ export interface Product {
   externalId?: string;
   stock?: number;
   variants?: ProductVariant[];
+  /** One line under the name on the product page. */
+  tagline?: string;
+  /**
+   * Turn-on-scroll photos, in order, all the same size: a full turn of the
+   * product. 24 or more give a smooth turn; fewer than 8 are ignored.
+   */
+  frames?: string[];
+  details?: ProductDetailBlock[];
+  specs?: ProductSpec[];
   createdAt?: { seconds: number };
 }
 

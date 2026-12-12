@@ -13,6 +13,7 @@ export const STATUS_LABEL: Record<string, string> = {
   SHIPPED: 'On its way',
   COMPLETED: 'Delivered',
   CANCELLED: 'Cancelled',
+  REFUNDED: 'Refunded',
 };
 
 export function statusLabel(status: string) {

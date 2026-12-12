@@ -82,7 +82,7 @@ export default function Orders() {
                   </div>
                   <div className="text-right">
                     <p className="text-white">{formatCurrency(Number(order.total ?? order.amount ?? 0), order.currency || 'GBP')}</p>
-                    <p className={cn('text-xs mt-1', order.status === 'CANCELLED' ? 'text-red-300' : 'text-luxury-gold')}>{statusLabel(order.status)}</p>
+                    <p className={cn('text-xs mt-1', ['CANCELLED', 'REFUNDED'].includes(order.status) ? 'text-red-300' : 'text-luxury-gold')}>{statusLabel(order.status)}</p>
                   </div>
                   <ChevronRight size={18} className="text-gray-600 group-hover:text-white transition-colors" />
                 </Link>

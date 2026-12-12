@@ -26,6 +26,58 @@ function paymentText(order: any) {
   return 'Paid by PayPal';
 }
 
+function RefundPanel({ order }: { order: any }) {
+  const remaining = Math.round((Number(order.total) - (Number(order.refundedAmount) || 0)) * 100) / 100;
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(String(remaining));
+  const [reason, setReason] = useState('');
+  const [restock, setRestock] = useState(!['SHIPPED', 'COMPLETED'].includes(order.status));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
+  const provider = order.paymentProvider === 'razorpay' ? 'Razorpay' : 'PayPal';
+
+  const refund = async () => {
+    const value = Number(amount);
+    if (!window.confirm(`Refund ${money(value, order.currency)} to the customer through ${provider}? This sends real money back and cannot be undone.`)) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await api.post(`/orders/${encodeURIComponent(order.id)}/refund`, { amount: value, reason, restock });
+      setMessage({ tone: 'success', text: `${money(res.data.refunded, order.currency)} refunded through ${provider}. The customer gets an email.` });
+      setOpen(false);
+    } catch (e) {
+      setMessage({ tone: 'error', text: apiError(e, 'The refund did not go through.') });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pt-3 border-t border-white/5 space-y-3">
+      {!open ? (
+        <button onClick={() => setOpen(true)} className={cn(buttonClass, 'border border-red-500/30 text-red-300 hover:bg-red-500/10')}>Refund…</button>
+      ) : (
+        <>
+          <div className="text-xs text-gray-500">Refund through {provider} (up to {money(remaining, order.currency)})</div>
+          <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Refund amount" />
+          <input className={inputClass} placeholder="Reason (shown to the customer by PayPal)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+          <label className="flex items-center gap-2 text-sm text-gray-400">
+            <input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} className="accent-[#B8995A]" />
+            Put the items back in stock (full refunds only)
+          </label>
+          <div className="flex gap-3">
+            <button onClick={refund} disabled={busy} className={cn(buttonClass, 'bg-red-500/90 text-white hover:bg-red-500')}>
+              {busy && <RefreshCcw size={14} className="animate-spin" />} Refund {Number(amount) > 0 ? money(Number(amount), order.currency) : ''}
+            </button>
+            <button onClick={() => setOpen(false)} className={cn(buttonClass, 'text-gray-400 hover:text-white')}>Cancel</button>
+          </div>
+        </>
+      )}
+      {message && <Notice tone={message.tone}>{message.text}</Notice>}
+    </div>
+  );
+}
+
 function OrderRow({ order }: { order: any; key?: string }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState(order.status === 'PAID' || order.status === 'CONFIRMED' ? 'PROCESSING' : order.status);
@@ -36,7 +88,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
   const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
 
   const save = async () => {
-    if (status === 'CANCELLED' && !window.confirm(order.paymentProvider === 'cod' ? 'Cancel this cash on delivery order?' : 'Cancel this order? Refund the customer in Razorpay or PayPal separately; this only changes the order status.')) return;
+    if (status === 'CANCELLED' && !window.confirm(order.paymentProvider === 'cod' ? 'Cancel this cash on delivery order?' : 'Cancel this order? This only changes its status. To send money back, use Refund below.')) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -64,7 +116,9 @@ function OrderRow({ order }: { order: any; key?: string }) {
 
   const date = orderDate(order);
   const a = order.shippingAddress || {};
-  const canUpdate = order.status !== 'PENDING';
+  const canUpdate = order.status !== 'PENDING' && order.status !== 'REFUNDED';
+  const refunded = Number(order.refundedAmount) || 0;
+  const canRefund = order.paymentProvider !== 'cod' && !!order.paymentId && !!order.paidAt && refunded < Number(order.total);
 
   return (
     <li className="p-4">
@@ -74,6 +128,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
           <div className="text-xs text-gray-500 mt-0.5 font-mono truncate">{order.id}{date && ` · ${date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`}</div>
         </div>
         <span className={cn('hidden sm:inline-block rounded-full border px-3 py-1 text-xs',
+          order.status === 'REFUNDED' || order.status === 'CANCELLED' ? 'border-red-500/30 text-red-300' :
           ['PAID', 'CONFIRMED', 'PROCESSING'].includes(order.status) ? 'border-luxury-gold/40 text-luxury-gold' :
           order.status === 'SHIPPED' || order.status === 'COMPLETED' ? 'border-green-500/30 text-green-400' :
           'border-white/15 text-gray-500')}>{statusLabel(order.status)}</span>
@@ -87,7 +142,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
             <div className="text-xs text-gray-500">Items</div>
             <ul className="space-y-1.5">
               {(order.items || []).map((i: any) => (
-                <li key={i.productId} className="flex justify-between gap-4">
+                <li key={`${i.productId}-${i.variantId || ''}`} className="flex justify-between gap-4">
                   <span className="text-gray-300">{i.quantity} × {i.name}</span>
                   <span className="text-gray-500">{money(i.price * i.quantity, order.currency)}</span>
                 </li>
@@ -129,7 +184,11 @@ function OrderRow({ order }: { order: any; key?: string }) {
                 )}
               </div>
               {message && <Notice tone={message.tone}>{message.text}</Notice>}
+              {canRefund && <RefundPanel order={order} />}
+              {refunded > 0 && <p className="text-xs text-gray-500">Refunded so far: {money(refunded, order.currency)}</p>}
             </div>
+          ) : order.status === 'REFUNDED' ? (
+            <Notice>Refunded in full ({money(refunded, order.currency)}).</Notice>
           ) : (
             <Notice>This checkout was started but never paid, so there is nothing to send.</Notice>
           )}

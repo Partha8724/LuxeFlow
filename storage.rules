@@ -1,0 +1,24 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // The server sets this flag on accounts whose Firestore role is ADMIN
+    // (POST /api/admin/claims, called when the Studio opens).
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    // Product photos and turn-on-scroll frames: anyone can view, only the store owner uploads.
+    match /products/{productId}/{folder}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+                   folder in ['photos', 'frames', 'details'] &&
+                   request.resource.size < 8 * 1024 * 1024 &&
+                   request.resource.contentType.matches('image/.*');
+      allow delete: if isAdmin();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
