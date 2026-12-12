@@ -79,7 +79,9 @@ function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   const solid = scrolled || location.pathname !== '/' || menuOpen;
   const linkClass = ({ isActive }: { isActive: boolean }) => cn('transition-colors', isActive ? 'text-white' : 'text-gray-400 hover:text-white');

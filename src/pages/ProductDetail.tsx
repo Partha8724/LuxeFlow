@@ -160,7 +160,9 @@ export default function ProductDetail() {
   );
 
   usePageMeta(product?.name ?? 'Product', (product?.tagline || product?.description)?.slice(0, 155));
-  useEffect(() => setActiveImage(0), [id]);
+  useEffect(() => {
+    setActiveImage(0);
+  }, [id]);
 
   // Pick the first option that is in stock.
   useEffect(() => {
