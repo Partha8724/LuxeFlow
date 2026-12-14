@@ -6,9 +6,10 @@ import crypto from 'crypto';
 // tsx) or CommonJS (the esbuild bundle). `import * as admin` does not.
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
 // Relative imports end in .js because Vercel runs this file as a plain ES module.
 import { firebaseConfig } from './firebaseConfig.js';
+import { CJError, cleanSettings, countryCode, createCJ, parsePid, priceFromCost, type DropshipSettings } from './cj.js';
 import { GEMINI_MODEL, StoreIntelligenceEngine } from '../src/StoreIntelligenceEngine.js';
 
 /**
@@ -38,7 +39,6 @@ export const db = firebaseConfig.firestoreDatabaseId
 const PAYPAL_API = process.env.PAYPAL_MODE === 'live'
   ? 'https://api-m.paypal.com'
   : 'https://api-m.sandbox.paypal.com';
-const CJ_API_URL = 'https://developers.cjdropshipping.com/api2.0/v1';
 
 let genAI: GoogleGenerativeAI | null = null;
 let intelligenceEngine: StoreIntelligenceEngine | null = null;
@@ -106,15 +106,12 @@ async function getPayPalAccessToken() {
   return response.data.access_token as string;
 }
 
-async function getCJAccessToken(apiKey: string) {
-  const response = await axios.post(`${CJ_API_URL}/authentication/getAccessToken`, { apiKey });
-  if (response.data.success) return response.data.data.accessToken as string;
-  throw new Error(response.data.message || 'Failed to fetch CJ access token');
-}
+// CJ Dropshipping client (see server/cj.ts): renews its own token.
+const cj = createCJ(db);
 
-async function getActiveCJToken(): Promise<string | undefined> {
-  const doc = await db.collection('settings').doc('cj_config').get();
-  return (doc.exists ? doc.data()?.accessToken : undefined) || process.env.CJ_ACCESS_TOKEN || undefined;
+async function getDropshipSettings(): Promise<DropshipSettings> {
+  const snap = await db.collection('settings').doc('dropship').get();
+  return cleanSettings(snap.data() || {});
 }
 
 // ---------------------------------------------------------------------------
@@ -160,9 +157,17 @@ interface ShippingAddress {
   name: string;
   street: string;
   city: string;
+  /** State or province; CJ needs it to ship. */
+  state?: string;
   postcode: string;
   country: string;
   phone?: string;
+}
+
+/** Keeps only the address fields we use, trimmed to sensible lengths. */
+function cleanAddress(a: ShippingAddress): ShippingAddress {
+  const t = (v: any, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+  return { name: t(a.name, 100), street: t(a.street, 300), city: t(a.city, 100), state: t(a.state, 100), postcode: t(a.postcode, 20), country: t(a.country, 60), phone: t(a.phone, 30) };
 }
 
 function validShipping(s: any): s is ShippingAddress {
@@ -372,23 +377,309 @@ async function restoreStock(order: any) {
 
 
 /**
- * Asks CJ for the tracking number of one order and, when there is one, marks
- * the order as shipped and emails the customer. Returns the tracking number.
+ * Asks CJ where an order is. Adds the tracking number and marks the order as
+ * shipped (emailing the customer) once CJ has dispatched it, and as delivered
+ * when CJ says it arrived. Returns what changed.
  */
-async function syncOrderTracking(orderId: string, supplierOrderId: string, token: string): Promise<string | null> {
-  const response = await axios.get(`${CJ_API_URL}/order/tail/query?orderId=${encodeURIComponent(supplierOrderId)}`, {
-    headers: { 'CJ-Access-Token': token },
-    timeout: 15_000,
-  });
-  const trackingNumber = response.data?.success ? response.data.data?.trackingNumber : null;
-  if (!trackingNumber) return null;
+async function syncCJOrder(orderId: string): Promise<{ cjStatus: string; trackingNumber: string | null; changed: string | null }> {
   const ref = db.collection('orders').doc(orderId);
-  const before = (await ref.get()).data();
-  await ref.update({ trackingNumber, status: 'SHIPPED', updatedAt: FieldValue.serverTimestamp() });
-  if (before && before.status !== 'SHIPPED') {
-    await emailOrderStatus(orderId, { ...before, trackingNumber }, 'SHIPPED');
+  const order = (await ref.get()).data();
+  if (!order) throw Object.assign(new Error('Order not found.'), { status: 404 });
+  const cjOrderId = order.fulfilment?.cjOrderId || order.supplierOrderId;
+  if (!cjOrderId) throw Object.assign(new Error('This order has not been sent to CJ yet.'), { status: 400 });
+
+  const d = await cj.order(cjOrderId);
+  const update: Record<string, any> = { 'fulfilment.cjStatus': d.status, 'fulfilment.checkedAt': FieldValue.serverTimestamp() };
+  let changed: string | null = null;
+  if (d.trackNumber && !['SHIPPED', 'COMPLETED', 'CANCELLED', 'REFUNDED'].includes(order.status)) {
+    Object.assign(update, { status: 'SHIPPED', trackingNumber: d.trackNumber, carrier: d.logisticName || order.carrier || null, updatedAt: FieldValue.serverTimestamp() });
+    if (d.trackingUrl) update.trackingUrl = d.trackingUrl;
+    changed = 'SHIPPED';
+  } else if (d.trackNumber && !order.trackingNumber) {
+    Object.assign(update, { trackingNumber: d.trackNumber, carrier: d.logisticName || order.carrier || null });
   }
-  return trackingNumber;
+  if (d.status === 'DELIVERED' && ['PROCESSING', 'SHIPPED'].includes(order.status) && changed !== 'SHIPPED') {
+    Object.assign(update, { status: 'COMPLETED', updatedAt: FieldValue.serverTimestamp() });
+    changed = 'COMPLETED';
+  }
+  if (d.status === 'CANCELLED') update['fulfilment.state'] = 'cancelled';
+  if (['UNSHIPPED', 'SHIPPED', 'DELIVERED'].includes(d.status) && order.fulfilment?.state === 'sent') update['fulfilment.state'] = 'paid';
+  await ref.update(update);
+  if (changed) await emailOrderStatus(orderId, { ...order, ...update, trackingNumber: update.trackingNumber || order.trackingNumber, carrier: update.carrier || order.carrier }, changed);
+  return { cjStatus: d.status, trackingNumber: d.trackNumber || order.trackingNumber || null, changed };
+}
+
+/**
+ * Sends the CJ items of an order to CJ: picks the shipping method (your
+ * preferred one when CJ offers it, otherwise the cheapest), creates the CJ
+ * order and, when asked, pays it from your CJ balance. Safe to call twice:
+ * an order already at CJ is never sent again.
+ */
+async function sendOrderToCJ(orderId: string, opts: { logisticName?: string; pay?: boolean } = {}) {
+  const ref = db.collection('orders').doc(orderId);
+  const settings = await getDropshipSettings();
+
+  // Claim the order so a webhook and a button press can't both send it.
+  const order: any = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const o = snap.data();
+    if (!o) throw Object.assign(new Error('Order not found.'), { status: 404 });
+    if (o.fulfilment?.cjOrderId || o.supplierOrderId) throw Object.assign(new Error('This order is already at CJ.'), { status: 409 });
+    const started = o.fulfilment?.state === 'sending' ? o.fulfilment.startedAt?.toMillis?.() ?? 0 : 0;
+    if (started && Date.now() - started < 2 * 60 * 1000) throw Object.assign(new Error('This order is being sent to CJ right now.'), { status: 409 });
+    if (!['PAID', 'CONFIRMED', 'PROCESSING'].includes(o.status)) throw Object.assign(new Error('Only paid or confirmed orders can be sent to CJ.'), { status: 400 });
+    tx.update(ref, { 'fulfilment.state': 'sending', 'fulfilment.startedAt': FieldValue.serverTimestamp(), 'fulfilment.error': null });
+    return o;
+  });
+
+  try {
+    const lines = (order.items || []).filter((i: any) => i.externalId).map((i: any, n: number) => ({ vid: String(i.externalId), quantity: Number(i.quantity) || 1, lineId: `${orderId}-${n + 1}` }));
+    if (lines.length === 0) throw Object.assign(new Error('None of the items in this order come from CJ.'), { status: 400 });
+    const address = order.shippingAddress as ShippingAddress;
+    const cc = countryCode(address?.country || '');
+    if (!cc) throw Object.assign(new Error(`CJ needs a country it recognises; this address says "${address?.country || ''}". Edit the order address first.`), { status: 400 });
+
+    let logisticName = opts.logisticName || '';
+    let shippingUsd: number | null = null;
+    if (!logisticName) {
+      const options = await cj.freight(lines, cc, settings.fromCountryCode);
+      if (options.length === 0) throw new Error(`CJ has no shipping method from ${settings.fromCountryCode} to ${cc} for these items.`);
+      const chosen = options.find((o) => o.name.toLowerCase() === settings.preferredLogistic.toLowerCase()) || options[0];
+      logisticName = chosen.name;
+      shippingUsd = chosen.priceUsd;
+    }
+
+    const created = await cj.createOrder({
+      orderNumber: orderId,
+      address,
+      email: order.buyerEmail,
+      logisticName,
+      fromCountryCode: settings.fromCountryCode,
+      items: lines,
+      pay: false,
+    });
+    if (!created.cjOrderId) throw new Error('CJ did not return an order number.');
+
+    const fulfilment: Record<string, any> = {
+      state: 'sent',
+      cjOrderId: created.cjOrderId,
+      cjStatus: created.status || 'CREATED',
+      logisticName,
+      shippingUsd,
+      amountUsd: created.amountUsd,
+      lines: lines.length,
+      sentAt: FieldValue.serverTimestamp(),
+      error: null,
+      payError: null,
+    };
+    const pay = opts.pay ?? settings.autoPay;
+    if (pay) {
+      try {
+        await cj.payBalance(created.cjOrderId);
+        fulfilment.state = 'paid';
+        fulfilment.paidAt = FieldValue.serverTimestamp();
+      } catch (e: any) {
+        fulfilment.payError = `Created at CJ but not paid: ${errorMessage(e)}. Top up your CJ balance, then press Pay.`;
+      }
+    }
+    await ref.update({
+      fulfilment,
+      supplierOrderId: created.cjOrderId,
+      ...(['PAID', 'CONFIRMED'].includes(order.status) ? { status: 'PROCESSING' } : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return { cjOrderId: created.cjOrderId, logisticName, paid: fulfilment.state === 'paid', payError: fulfilment.payError };
+  } catch (e: any) {
+    await ref.update({ 'fulfilment.state': 'failed', 'fulfilment.error': errorMessage(e), 'fulfilment.failedAt': FieldValue.serverTimestamp() }).catch(() => {});
+    throw e;
+  }
+}
+
+async function payCJOrder(orderId: string) {
+  const ref = db.collection('orders').doc(orderId);
+  const order = (await ref.get()).data();
+  const cjOrderId = order?.fulfilment?.cjOrderId || order?.supplierOrderId;
+  if (!cjOrderId) throw Object.assign(new Error('This order has not been sent to CJ yet.'), { status: 400 });
+  if (order?.fulfilment?.state === 'paid') return { already: true };
+  try {
+    await cj.payBalance(cjOrderId);
+  } catch (e: any) {
+    await ref.update({ 'fulfilment.payError': `Not paid: ${errorMessage(e)}` });
+    throw e;
+  }
+  await ref.update({ 'fulfilment.state': 'paid', 'fulfilment.paidAt': FieldValue.serverTimestamp(), 'fulfilment.payError': null });
+  return { already: false };
+}
+
+// ------------------------------------------------------------ CJ catalogue
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+
+/** Shipping estimate in US dollars for one unit, to the store's main country. */
+async function estimateShipping(vid: string, s: DropshipSettings): Promise<{ usd: number; method: string | null }> {
+  try {
+    const options = await cj.freight([{ vid, quantity: 1 }], s.defaultCountryCode, s.fromCountryCode);
+    const chosen = options.find((o) => o.name.toLowerCase() === s.preferredLogistic.toLowerCase()) || options[0];
+    return chosen ? { usd: chosen.priceUsd, method: chosen.name } : { usd: 0, method: null };
+  } catch {
+    return { usd: 0, method: null };
+  }
+}
+
+/** A CJ product priced by your rules, ready to preview or save. */
+async function buildImport(pid: string, s: DropshipSettings) {
+  const p = await cj.product(pid);
+  if (!p.name) throw Object.assign(new Error('CJ did not return that product. Check the link or ID.'), { status: 404 });
+  const variants = p.variants.slice(0, 60);
+  const ship = variants[0] ? await estimateShipping(variants[0].vid, s) : { usd: 0, method: null };
+  const priced = variants.map((v) => ({ ...v, ...priceFromCost(v.costUsd, ship.usd, s) }));
+  const base = priced.length ? priced.reduce((m, v) => (v.price < m.price ? v : m), priced[0]) : { ...priceFromCost(p.costUsd, ship.usd, s), costUsd: p.costUsd };
+  const samePrice = priced.every((v) => v.price === base.price);
+  return { p, ship, priced, base, samePrice };
+}
+
+async function importCJProduct(pid: string, s: DropshipSettings, opts: { publish: boolean; category?: string }) {
+  // Never import the same CJ product twice.
+  const existing = await db.collection('products').where('supplierId', '==', pid).limit(1).get();
+  if (!existing.empty) throw Object.assign(new Error('This CJ product is already in your shop.'), { status: 409, productId: existing.docs[0].id });
+
+  const { p, ship, priced, base, samePrice } = await buildImport(pid, s);
+  const single = priced.length <= 1;
+  const totalStock = priced.reduce((sum, v) => sum + (typeof v.stock === 'number' ? v.stock : 0), 0);
+  const ref = db.collection('products').doc(`cj-${slug(p.name) || 'product'}-${pid.slice(-6).toLowerCase()}`);
+  await ref.set({
+    name: p.name.slice(0, 200),
+    tagline: '',
+    description: p.description.slice(0, 5000) || p.name,
+    price: base.price,
+    ...(base.mrp ? { mrp: base.mrp } : {}),
+    currency: s.currency,
+    images: p.images,
+    category: (opts.category || p.category || 'New').slice(0, 40),
+    status: opts.publish ? (totalStock > 0 || priced.every((v) => v.stock == null) ? 'active' : 'out_of_stock') : 'draft',
+    supplier: 'CJ',
+    supplierId: pid,
+    externalId: single ? priced[0]?.vid ?? null : null,
+    stock: single ? (priced[0]?.stock ?? null) : null,
+    variants: single ? [] : priced.map((v) => ({
+      id: v.vid,
+      name: v.name,
+      ...(samePrice ? {} : { price: v.price }),
+      externalId: v.vid,
+      stock: v.stock,
+      ...(v.image ? { image: v.image } : {}),
+    })),
+    specs: p.weight ? [{ label: 'Weight', value: `${Math.round(p.weight)} g` }] : [],
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await db.collection('product_private').doc(ref.id).set({
+    cost: base.costLocal,
+    shippingCost: base.shippingLocal,
+    costUsd: base.costUsd,
+    shippingUsd: ship.usd,
+    shippingMethod: ship.method,
+    variantCostsUsd: Object.fromEntries(priced.map((v) => [v.vid, v.costUsd])),
+    supplierCostNote: `CJ cost $${base.costUsd} + about $${ship.usd} shipping${ship.method ? ` (${ship.method})` : ''} to ${s.defaultCountryCode}, at ${s.fxRate} per dollar.`,
+    importedAt: FieldValue.serverTimestamp(),
+  });
+  return { productId: ref.id, name: p.name, price: base.price, status: opts.publish ? 'active' : 'draft' };
+}
+
+/**
+ * Copies CJ stock (and, if you turned it on, new prices) onto your CJ
+ * products. Works through them a batch at a time, oldest first, so it fits in
+ * one short server call; the daily job and the Sync button both use it.
+ */
+async function syncCJCatalogue(budgetMs = 8000) {
+  const s = await getDropshipSettings();
+  const stateRef = db.collection('settings').doc('dropship_sync');
+  const state = (await stateRef.get()).data() || {};
+  const started = Date.now();
+  let q = db.collection('products').where('supplier', '==', 'CJ').orderBy(FieldPath.documentId()).limit(25);
+  if (state.cursor) q = q.startAfter(state.cursor);
+  const snap = await q.get();
+  let checked = 0, updated = 0, soldOut = 0, costAlerts = 0;
+  let last: string | null = null;
+  const errors: string[] = [];
+
+  for (const d of snap.docs) {
+    if (Date.now() - started > budgetMs) break;
+    last = d.id;
+    const prod = d.data();
+    if (!prod.supplierId) continue;
+    checked++;
+    try {
+      const fresh = await cj.product(prod.supplierId);
+      const byVid = new Map<string, (typeof fresh.variants)[number]>(fresh.variants.map((v) => [v.vid, v]));
+      const privRef = db.collection('product_private').doc(d.id);
+      const priv = (await privRef.get()).data() || {};
+      const update: Record<string, any> = {};
+      const privUpdate: Record<string, any> = { lastCjSync: FieldValue.serverTimestamp() };
+      const shipUsd = Number(priv.shippingUsd) || 0;
+      let anyStock = false;
+
+      if (Array.isArray(prod.variants) && prod.variants.length > 0) {
+        const variants = prod.variants.map((v: any) => {
+          const c = v.externalId ? byVid.get(String(v.externalId)) : null;
+          if (!c) return v.externalId ? { ...v, stock: s.syncStock ? 0 : v.stock } : v;
+          const next: any = { ...v };
+          if (s.syncStock && typeof c.stock === 'number') next.stock = c.stock;
+          if (s.syncPrices && v.price != null) next.price = priceFromCost(c.costUsd, shipUsd, s).price;
+          if ((next.stock ?? 1) > 0) anyStock = true;
+          return next;
+        });
+        if (JSON.stringify(variants) !== JSON.stringify(prod.variants)) update.variants = variants;
+      } else if (prod.externalId) {
+        const c = byVid.get(String(prod.externalId));
+        const stock = c ? c.stock : 0;
+        if (s.syncStock && typeof stock === 'number' && stock !== prod.stock) update.stock = stock;
+        anyStock = (stock ?? 1) > 0;
+      } else {
+        anyStock = true;
+      }
+
+      // Cost: the cheapest linked option.
+      const linked = fresh.variants.filter((v) => (prod.variants || []).some((x: any) => String(x.externalId) === v.vid) || String(prod.externalId) === v.vid);
+      const costUsd = linked.length ? Math.min(...linked.map((v) => v.costUsd)) : fresh.costUsd;
+      if (costUsd && priv.costUsd && Math.abs(costUsd - priv.costUsd) / priv.costUsd > 0.05) {
+        privUpdate.costChangedFromUsd = priv.costUsd;
+        costAlerts++;
+      }
+      if (costUsd) {
+        privUpdate.costUsd = costUsd;
+        privUpdate.cost = Math.round(costUsd * s.fxRate * 100) / 100;
+      }
+      if (s.syncPrices && costUsd) {
+        const { price, mrp } = priceFromCost(costUsd, shipUsd, s);
+        if (price !== prod.price) { update.price = price; if (mrp) update.mrp = mrp; }
+      }
+
+      // Sold out at CJ: hide it; bring it back when CJ restocks.
+      if (s.syncStock) {
+        if (!anyStock && prod.status === 'active') { update.status = 'out_of_stock'; update.autoSoldOut = true; soldOut++; }
+        if (anyStock && prod.status === 'out_of_stock' && prod.autoSoldOut) { update.status = 'active'; update.autoSoldOut = false; }
+      }
+      if (Object.keys(update).length) {
+        update.updatedAt = FieldValue.serverTimestamp();
+        await d.ref.update(update);
+        updated++;
+      }
+      await privRef.set(privUpdate, { merge: true });
+    } catch (e: any) {
+      errors.push(`${prod.name || d.id}: ${errorMessage(e)}`);
+      if (e instanceof CJError && (e.code === 'NOT_CONNECTED' || e.status === 429)) break;
+    }
+  }
+
+  const finishedRound = snap.docs.length < 25 && last === snap.docs[snap.docs.length - 1]?.id;
+  const result = { checked, updated, soldOut, costAlerts, errors: errors.slice(0, 5), done: finishedRound || snap.empty };
+  await stateRef.set({
+    cursor: result.done ? null : last,
+    lastRunAt: FieldValue.serverTimestamp(),
+    lastResult: result,
+  }, { merge: true });
+  return result;
 }
 
 /** Sends money back through the provider the customer paid with. Returns the provider's refund id. */
@@ -427,37 +718,14 @@ async function afterOrderPlaced(orderId: string, order: any, { sendToSupplier }:
   await Promise.all((order.items || []).map((item: any) => adjustStock(item, -item.quantity)))
     .catch((e) => console.error('Stock update failed', e));
 
-  if (!sendToSupplier) return;
-  const cjToken = await getActiveCJToken();
-  const engine = getIntelligenceEngine();
-  const allLinked = (order.items || []).every((i: any) => i.externalId);
-  if (!cjToken || !allLinked) return;
-
-  const shipping = order.shippingAddress as ShippingAddress;
-  const shippingInfo = { name: shipping.name, address: shipping.street, city: shipping.city, postcode: shipping.postcode, country: shipping.country, phone: shipping.phone || '' };
+  // Online payments go to CJ by themselves; cash on delivery only if you allow it.
   try {
-    if (engine) {
-      const result: any = await engine.handleAutoFulfillment(orderId, order, shippingInfo, cjToken);
-      if (result?.success) {
-        await orderRef.update({ status: 'PROCESSING', supplierOrderId: result.cjOrderId, updatedAt: FieldValue.serverTimestamp() });
-      }
-    } else {
-      const cjRes = await axios.post(`${CJ_API_URL}/order/create`, {
-        orderNumber: orderId,
-        shippingZip: shippingInfo.postcode,
-        shippingName: shippingInfo.name,
-        shippingAddress: shippingInfo.address,
-        shippingCity: shippingInfo.city,
-        shippingPhone: shippingInfo.phone,
-        shippingCountry: shippingInfo.country,
-        products: order.items.map((i: any) => ({ variantId: i.externalId, quantity: i.quantity })),
-      }, { headers: { 'CJ-Access-Token': cjToken } });
-      if (cjRes.data.success) {
-        await orderRef.update({ status: 'PROCESSING', supplierOrderId: cjRes.data.data.orderId, updatedAt: FieldValue.serverTimestamp() });
-      }
-    }
+    const settings = await getDropshipSettings();
+    const allowed = settings.autoSend && (sendToSupplier || settings.autoSendCod);
+    if (!allowed || !(order.items || []).some((i: any) => i.externalId)) return;
+    await sendOrderToCJ(orderId);
   } catch (e) {
-    console.error('CJ fulfilment failed; order stays PAID for manual handling', e);
+    console.error('CJ fulfilment failed; the order stays for you to send from the Studio', errorMessage(e));
   }
 }
 
@@ -647,24 +915,20 @@ export function createApp() {
     checks.push({ id: 'site', label: 'Store address in emails', ok: Boolean(process.env.SITE_URL), note: process.env.SITE_URL ? 'Tracking links in emails point to your store.' : 'Add SITE_URL in Vercel so emails include a tracking link.' });
 
     // A saved token can expire or be revoked, so ask CJ whether it still works.
-    const cj = await getActiveCJToken().catch(() => undefined);
-    if (!cj) {
+    const conn = await cj.connection().catch(() => ({ connected: false }));
+    if (!conn.connected) {
       checks.push({ id: 'cj', label: 'CJ Dropshipping (optional)', ok: false, note: 'Not connected. Only needed if CJ sends your products.' });
     } else {
-      let cjWorks: boolean | undefined;
+      let note = 'Connected and working.';
+      let works = false;
       try {
-        const r = await axios.get(`${CJ_API_URL}/product/list?pageNum=1&pageSize=1`, { headers: { 'CJ-Access-Token': cj }, timeout: 8000 });
-        cjWorks = r.data?.result === true || r.data?.success === true || r.data?.code === 200;
-      } catch (error: any) {
-        const status = error?.response?.status;
-        cjWorks = status === 401 || status === 403 ? false : undefined;
+        const b = await cj.balance();
+        works = true;
+        note = `Connected. CJ balance: $${b.amountUsd.toFixed(2)}.`;
+      } catch (e: any) {
+        note = e?.status === 429 || e?.code === undefined ? 'CJ could not be reached to check. Try again in a minute.' : 'CJ rejected the saved key. Connect CJ again in Dropshipping.';
       }
-      checks.push({
-        id: 'cj',
-        label: 'CJ Dropshipping (optional)',
-        ok: cjWorks === true,
-        note: cjWorks === true ? 'Connected and working.' : cjWorks === false ? 'CJ rejected the saved token. Connect CJ again in Suppliers.' : 'A token is saved, but CJ could not be reached to check it. Try again in a minute.',
-      });
+      checks.push({ id: 'cj', label: 'CJ Dropshipping (optional)', ok: works, note });
     }
     checks.push({ id: 'ai', label: 'AI writing (optional)', ok: Boolean(process.env.GEMINI_API_KEY), note: process.env.GEMINI_API_KEY ? 'On.' : 'Add GEMINI_API_KEY to use "Write with AI".' });
 
@@ -712,7 +976,7 @@ export function createApp() {
         items: cart.lines,
         total: Number(value),
         currency: cart.currency,
-        shippingAddress,
+        shippingAddress: cleanAddress(shippingAddress),
         createdAt: FieldValue.serverTimestamp(),
       });
 
@@ -782,7 +1046,7 @@ export function createApp() {
         total: cart.total,
         amountPaise,
         currency: 'INR',
-        shippingAddress,
+        shippingAddress: cleanAddress(shippingAddress),
         createdAt: FieldValue.serverTimestamp(),
       });
 
@@ -890,7 +1154,7 @@ export function createApp() {
         codFee: settings.codFee,
         total,
         currency: 'INR',
-        shippingAddress,
+        shippingAddress: cleanAddress(shippingAddress),
         createdAt: FieldValue.serverTimestamp(),
       };
       await ref.set(order);
@@ -938,40 +1202,44 @@ export function createApp() {
 
   app.post('/api/orders/sync-tracking', requireAdmin, async (req, res) => {
     try {
-      const { orderId, supplierOrderId } = req.body;
-      if (!supplierOrderId || !orderId) return res.status(400).json({ error: 'Order and supplier order ID required.' });
-      const token = await getActiveCJToken();
-      if (!token) return res.status(503).json({ error: 'CJ Dropshipping is not connected.' });
-      const tracking = await syncOrderTracking(String(orderId), String(supplierOrderId), token);
-      if (tracking) return res.json({ success: true, tracking });
-      res.json({ success: false, message: 'Tracking not available yet' });
+      const orderId = String(req.body.orderId || '');
+      if (!orderId) return res.status(400).json({ error: 'Order ID required.' });
+      const r = await syncCJOrder(orderId);
+      if (r.trackingNumber) return res.json({ success: true, tracking: r.trackingNumber, cjStatus: r.cjStatus });
+      res.json({ success: false, cjStatus: r.cjStatus, message: 'CJ has not dispatched it yet.' });
     } catch (error: any) {
-      res.status(500).json({ error: errorMessage(error) });
+      res.status(error.status && error.status < 500 ? error.status : 502).json({ error: errorMessage(error) });
     }
   });
 
-  // Daily job (see vercel.json "crons"): fetches tracking for every order CJ is preparing.
+  // Daily job (see vercel.json "crons"): tracking for orders at CJ, then CJ stock and costs.
   // Vercel sends "Authorization: Bearer <CRON_SECRET>"; nothing else may call it.
   app.get('/api/cron/sync-tracking', async (req, res) => {
     const secret = process.env.CRON_SECRET;
     if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'Not allowed.' });
     try {
-      const token = await getActiveCJToken();
-      if (!token) return res.json({ checked: 0, shipped: 0, note: 'CJ is not connected.' });
-      const snap = await db.collection('orders').where('status', '==', 'PROCESSING').limit(100).get();
+      const conn = await cj.connection();
+      if (!conn.connected) return res.json({ checked: 0, shipped: 0, note: 'CJ is not connected.' });
+      const started = Date.now();
+      const snap = await db.collection('orders').where('status', 'in', ['PROCESSING', 'SHIPPED']).limit(100).get();
       let checked = 0;
       let shipped = 0;
+      let delivered = 0;
       for (const d of snap.docs) {
-        const supplierOrderId = d.data().supplierOrderId;
-        if (!supplierOrderId) continue;
+        const o = d.data();
+        if (!(o.fulfilment?.cjOrderId || o.supplierOrderId)) continue;
+        if (Date.now() - started > 20000) break;
         checked++;
         try {
-          if (await syncOrderTracking(d.id, supplierOrderId, token)) shipped++;
+          const r = await syncCJOrder(d.id);
+          if (r.changed === 'SHIPPED') shipped++;
+          if (r.changed === 'COMPLETED') delivered++;
         } catch (e) {
           console.error('Tracking check failed for', d.id, errorMessage(e));
         }
       }
-      res.json({ checked, shipped });
+      const catalogue = await syncCJCatalogue(Math.max(3000, 25000 - (Date.now() - started))).catch((e) => ({ error: errorMessage(e) }));
+      res.json({ checked, shipped, delivered, catalogue });
     } catch (error: any) {
       res.status(500).json({ error: errorMessage(error) });
     }
@@ -1100,53 +1368,193 @@ export function createApp() {
   });
 
   // -------------------------------------------------------- ADMIN: SUPPLIERS
+  const fail = (res: Response, error: any) =>
+    res.status(error?.status && error.status >= 400 && error.status < 600 ? error.status : 502).json({ error: errorMessage(error), ...(error?.productId ? { productId: error.productId } : {}) });
+
   app.post('/api/supplier/cj/auth', requireAdmin, async (req, res) => {
     try {
-      const token = await getCJAccessToken(req.body.apiKey);
-      await db.collection('settings').doc('cj_config').set({ accessToken: token, updatedAt: FieldValue.serverTimestamp() });
+      const apiKey = String(req.body.apiKey || '').trim();
+      if (!apiKey) return res.status(400).json({ error: 'Paste your CJ API key.' });
+      await cj.connect(apiKey);
       res.json({ success: true });
     } catch (error: any) {
-      res.status(500).json({ error: errorMessage(error), success: false });
+      fail(res, error);
     }
   });
 
-  app.post('/api/supplier/cj/search', requireAdmin, async (req, res) => {
+  // Variants of one CJ product, used by "Import from CJ" in the product editor.
+  app.post('/api/supplier/cj/product', requireAdmin, async (req, res) => {
     try {
-      const token = await getActiveCJToken();
-      if (!token) return res.status(503).json({ error: 'Connect CJ Dropshipping first.' });
-      const response = await axios.get(`${CJ_API_URL}/product/list?productNameEn=${encodeURIComponent(req.body.query || '')}&pageSize=10`, {
-        headers: { 'CJ-Access-Token': token },
+      const pid = parsePid(String(req.body.pid || ''));
+      if (!pid) return res.status(400).json({ error: 'Paste a CJ product link or ID.' });
+      const p = await cj.product(pid);
+      res.json({
+        pid: p.pid,
+        name: p.name,
+        description: p.description,
+        images: p.images.slice(0, 8),
+        variants: p.variants.map((v) => ({ vid: v.vid, name: v.name, cost: v.costUsd, stock: v.stock })),
       });
-      res.json(response.data);
     } catch (error: any) {
-      res.status(500).json({ error: errorMessage(error) });
+      fail(res, error);
+    }
+  });
+
+  // ------------------------------------------------------ ADMIN: DROPSHIPPING
+  app.get('/api/dropship/status', requireAdmin, async (_req, res) => {
+    try {
+      const [connection, settings, syncState] = await Promise.all([
+        cj.connection(),
+        getDropshipSettings(),
+        db.collection('settings').doc('dropship_sync').get().then((d) => d.data() || {}),
+      ]);
+      let balanceUsd: number | null = null;
+      let balanceError: string | null = null;
+      if (connection.connected) {
+        try { balanceUsd = (await cj.balance()).amountUsd; } catch (e) { balanceError = errorMessage(e); }
+      }
+      const cjProducts = await db.collection('products').where('supplier', '==', 'CJ').count().get().then((c) => c.data().count).catch(() => null);
+      res.json({
+        connection,
+        balanceUsd,
+        balanceError,
+        settings,
+        cjProducts,
+        lastSync: syncState.lastRunAt?.toDate?.().toISOString?.() || null,
+        lastSyncResult: syncState.lastResult || null,
+      });
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  app.post('/api/dropship/settings', requireAdmin, async (req, res) => {
+    try {
+      const settings = cleanSettings({ ...(await getDropshipSettings()), ...(req.body || {}) });
+      await db.collection('settings').doc('dropship').set({ ...settings, updatedAt: FieldValue.serverTimestamp() });
+      res.json({ settings });
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  app.post('/api/dropship/search', requireAdmin, async (req, res) => {
+    try {
+      const query = String(req.body.query || '').trim().slice(0, 100);
+      if (!query) return res.status(400).json({ error: 'Type what you are looking for.' });
+      const page = Math.max(1, Math.min(100, Math.floor(Number(req.body.page) || 1)));
+      const [result, settings] = await Promise.all([cj.search(query, page, 24), getDropshipSettings()]);
+      // Which of these are already in the shop.
+      const pids = result.products.map((p) => p.pid);
+      const imported = new Map<string, string>();
+      for (let i = 0; i < pids.length; i += 30) {
+        const snap = await db.collection('products').where('supplierId', 'in', pids.slice(i, i + 30)).get();
+        snap.docs.forEach((d) => imported.set(d.data().supplierId, d.id));
+      }
+      res.json({
+        total: result.total,
+        page,
+        products: result.products.map((p) => ({
+          ...p,
+          // Before shipping; the import adds the shipping estimate.
+          estimatedPrice: p.costUsd != null ? priceFromCost(p.costUsd, 0, settings).price : null,
+          productId: imported.get(p.pid) || null,
+        })),
+      });
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  // What a CJ product would look like in your shop, before you import it.
+  app.post('/api/dropship/preview', requireAdmin, async (req, res) => {
+    try {
+      const pid = parsePid(String(req.body.link || req.body.pid || ''));
+      if (!pid) return res.status(400).json({ error: 'Paste a CJ product link or ID.' });
+      const settings = await getDropshipSettings();
+      const { p, ship, priced, base } = await buildImport(pid, settings);
+      const existing = await db.collection('products').where('supplierId', '==', p.pid).limit(1).get();
+      res.json({
+        pid: p.pid,
+        name: p.name,
+        images: p.images,
+        description: p.description.slice(0, 600),
+        category: p.category,
+        shipping: { usd: ship.usd, method: ship.method, to: settings.defaultCountryCode },
+        price: base.price,
+        mrp: base.mrp,
+        costLocal: base.costLocal,
+        shippingLocal: base.shippingLocal,
+        currency: settings.currency,
+        variants: priced.map((v) => ({ vid: v.vid, name: v.name, costUsd: v.costUsd, price: v.price, stock: v.stock })),
+        productId: existing.empty ? null : existing.docs[0].id,
+      });
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  app.post('/api/dropship/import', requireAdmin, async (req, res) => {
+    try {
+      const pid = parsePid(String(req.body.link || req.body.pid || ''));
+      if (!pid) return res.status(400).json({ error: 'Paste a CJ product link or ID.' });
+      const category = typeof req.body.category === 'string' ? req.body.category.trim() : '';
+      const result = await importCJProduct(pid, await getDropshipSettings(), { publish: req.body.publish === true, category });
+      res.json(result);
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  app.post('/api/dropship/sync', requireAdmin, async (_req, res) => {
+    try {
+      res.json(await syncCJCatalogue(8000));
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  app.post('/api/dropship/orders/:id/quote', requireAdmin, async (req, res) => {
+    try {
+      const order = (await db.collection('orders').doc(req.params.id).get()).data();
+      if (!order) return res.status(404).json({ error: 'Order not found.' });
+      const lines = (order.items || []).filter((i: any) => i.externalId).map((i: any) => ({ vid: String(i.externalId), quantity: Number(i.quantity) || 1 }));
+      if (!lines.length) return res.status(400).json({ error: 'None of the items in this order come from CJ.' });
+      const cc = countryCode(order.shippingAddress?.country || '');
+      if (!cc) return res.status(400).json({ error: `CJ needs a country it recognises; this address says "${order.shippingAddress?.country || ''}".` });
+      const settings = await getDropshipSettings();
+      res.json({ options: await cj.freight(lines, cc, settings.fromCountryCode), preferred: settings.preferredLogistic });
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  app.post('/api/dropship/orders/:id/send', requireAdmin, async (req, res) => {
+    try {
+      const logisticName = typeof req.body.logisticName === 'string' ? req.body.logisticName.trim().slice(0, 80) : '';
+      res.json(await sendOrderToCJ(req.params.id, { logisticName: logisticName || undefined, pay: req.body.pay === true }));
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  app.post('/api/dropship/orders/:id/pay', requireAdmin, async (req, res) => {
+    try {
+      res.json(await payCJOrder(req.params.id));
+    } catch (error: any) {
+      fail(res, error);
+    }
+  });
+
+  app.post('/api/dropship/orders/:id/refresh', requireAdmin, async (req, res) => {
+    try {
+      res.json(await syncCJOrder(req.params.id));
+    } catch (error: any) {
+      fail(res, error);
     }
   });
 
   // ------------------------------------------------------------------- AI
-  // Variants of one CJ product, so the store team can link the right one.
-  app.post('/api/supplier/cj/product', requireAdmin, async (req, res) => {
-    try {
-      const token = await getActiveCJToken();
-      if (!token) return res.status(503).json({ error: 'Connect CJ Dropshipping first.' });
-      const pid = String(req.body.pid || '');
-      if (!pid) return res.status(400).json({ error: 'Product ID required.' });
-      const response = await axios.get(`${CJ_API_URL}/product/query?pid=${encodeURIComponent(pid)}`, {
-        headers: { 'CJ-Access-Token': token },
-      });
-      if (!response.data.success) return res.status(502).json({ error: response.data.message || 'CJ did not return this product.' });
-      const p = response.data.data || {};
-      res.json({
-        pid: p.pid,
-        name: p.productNameEn,
-        description: p.description || '',
-        images: (Array.isArray(p.productImageSet) ? p.productImageSet : [p.productImage]).filter(Boolean).slice(0, 8),
-        variants: (p.variants || []).map((v: any) => ({ vid: v.vid, name: v.variantNameEn || v.variantKey || v.vid, cost: Number(v.variantSellPrice) || null })),
-      });
-    } catch (error: any) {
-      res.status(500).json({ error: errorMessage(error) });
-    }
-  });
 
   app.post('/api/ai/generate-description', requireAdmin, async (req, res) => {
     try {

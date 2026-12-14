@@ -16,5 +16,10 @@
       "path": "/api/cron/sync-tracking",
       "schedule": "30 3 * * *"
     }
-  ]
+  ],
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 60
+    }
+  }
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCcw, Truck, ChevronDown } from 'lucide-react';
+import { RefreshCcw, Truck, ChevronDown, Send, Wallet } from 'lucide-react';
 import { api, apiError } from '../../lib/api';
 import { statusLabel, orderDate } from '../../lib/orders';
 import { cn } from '../../lib/utils';
@@ -78,6 +78,123 @@ function RefundPanel({ order }: { order: any }) {
   );
 }
 
+const CJ_STATE: Record<string, string> = {
+  sending: 'Sending to CJ…',
+  sent: 'At CJ, waiting for payment',
+  paid: 'Paid at CJ, being prepared',
+  failed: 'Not sent: CJ refused it',
+  cancelled: 'Cancelled at CJ',
+};
+
+/** Sending an order to CJ, paying for it and following it, from inside the order. */
+export function FulfilmentPanel({ order }: { order: any }) {
+  const f = order.fulfilment || {};
+  const cjOrderId = f.cjOrderId || order.supplierOrderId;
+  const cjLines = (order.items || []).filter((i: any) => i.externalId).length;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
+  const [options, setOptions] = useState<{ name: string; priceUsd: number; days: string }[] | null>(null);
+  const [choice, setChoice] = useState('');
+  const [payNow, setPayNow] = useState(true);
+  if (cjLines === 0) return null;
+
+  const act = async (key: string, fn: () => Promise<string>) => {
+    setBusy(key);
+    setMsg(null);
+    try {
+      setMsg({ tone: 'success', text: await fn() });
+    } catch (e) {
+      setMsg({ tone: 'error', text: apiError(e, 'CJ could not be reached.') });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const quote = () => act('quote', async () => {
+    const r = await api.post(`/dropship/orders/${encodeURIComponent(order.id)}/quote`);
+    setOptions(r.data.options);
+    const preferred = r.data.options.find((o: any) => o.name.toLowerCase() === String(r.data.preferred || '').toLowerCase());
+    setChoice((preferred || r.data.options[0])?.name || '');
+    return r.data.options.length ? 'Pick a shipping method, then send.' : 'CJ has no shipping method for this address.';
+  });
+  const send = () => act('send', async () => {
+    const r = await api.post(`/dropship/orders/${encodeURIComponent(order.id)}/send`, { logisticName: choice || undefined, pay: payNow });
+    setOptions(null);
+    return r.data.paid ? `Sent to CJ as ${r.data.cjOrderId} and paid from your CJ balance.` : r.data.payError || `Sent to CJ as ${r.data.cjOrderId}. Pay it to start shipping.`;
+  });
+  const pay = () => act('pay', async () => {
+    const r = await api.post(`/dropship/orders/${encodeURIComponent(order.id)}/pay`);
+    return r.data.already ? 'Already paid.' : 'Paid from your CJ balance. CJ will now prepare it.';
+  });
+  const refresh = () => act('refresh', async () => {
+    const r = await api.post(`/dropship/orders/${encodeURIComponent(order.id)}/refresh`);
+    return r.data.changed === 'SHIPPED' ? `Shipped. Tracking ${r.data.trackingNumber} added and the customer emailed.`
+      : r.data.changed === 'COMPLETED' ? 'Delivered. The order is marked complete.'
+      : `CJ status: ${r.data.cjStatus || 'unknown'}${r.data.trackingNumber ? `, tracking ${r.data.trackingNumber}` : ', no tracking number yet'}.`;
+  });
+
+  const canSend = !cjOrderId && ['PAID', 'CONFIRMED', 'PROCESSING'].includes(order.status) && f.state !== 'sending';
+  const state = cjOrderId ? (f.state === 'failed' ? 'sent' : f.state || 'sent') : f.state;
+
+  return (
+    <div className="md:col-span-2 border-t border-white/5 pt-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm">
+          <span className="text-xs text-gray-500 mr-2">CJ Dropshipping</span>
+          <span className={cn(state === 'failed' ? 'text-red-300' : state === 'paid' ? 'text-green-400' : 'text-gray-300')}>
+            {state ? CJ_STATE[state] || state : `${cjLines} item${cjLines > 1 ? 's' : ''} to send to CJ`}
+          </span>
+          {f.cjStatus && <span className="text-xs text-gray-600"> · CJ says {f.cjStatus}</span>}
+        </div>
+        {cjOrderId && <span className="text-xs text-gray-600 font-mono">CJ order {cjOrderId}{f.logisticName ? ` · ${f.logisticName}` : ''}{f.shippingUsd != null ? ` · $${Number(f.shippingUsd).toFixed(2)} shipping` : ''}</span>}
+      </div>
+      {f.error && !cjOrderId && <Notice tone="error">{f.error}</Notice>}
+      {f.payError && f.state !== 'paid' && <Notice tone="error">{f.payError}</Notice>}
+
+      {options && (
+        <div className="space-y-2">
+          {options.map((o) => (
+            <label key={o.name} className="flex items-center gap-3 text-sm text-gray-300 cursor-pointer">
+              <input type="radio" name={`ship-${order.id}`} checked={choice === o.name} onChange={() => setChoice(o.name)} className="accent-[#B8995A]" />
+              <span className="flex-1">{o.name}</span>
+              <span className="text-gray-500">{o.days ? `${o.days} days` : ''}</span>
+              <span className="w-16 text-right text-white">${o.priceUsd.toFixed(2)}</span>
+            </label>
+          ))}
+          <label className="flex items-center gap-2 text-sm text-gray-400 pt-1">
+            <input type="checkbox" checked={payNow} onChange={(e) => setPayNow(e.target.checked)} className="accent-[#B8995A]" />
+            Pay from my CJ balance now
+          </label>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-3">
+        {canSend && !options && (
+          <button onClick={quote} disabled={!!busy} className={cn(buttonClass, 'bg-white text-black hover:bg-luxury-gold hover:text-white')}>
+            {busy === 'quote' && <RefreshCcw size={14} className="animate-spin" />} <Send size={14} /> {f.state === 'failed' ? 'Try sending to CJ again' : 'Send to CJ'}
+          </button>
+        )}
+        {canSend && options && options.length > 0 && (
+          <button onClick={send} disabled={!!busy || !choice} className={cn(buttonClass, 'bg-white text-black hover:bg-luxury-gold hover:text-white')}>
+            {busy === 'send' && <RefreshCcw size={14} className="animate-spin" />} Send with {choice}
+          </button>
+        )}
+        {cjOrderId && f.state !== 'paid' && f.state !== 'cancelled' && (
+          <button onClick={pay} disabled={!!busy} className={cn(buttonClass, 'bg-white text-black hover:bg-luxury-gold hover:text-white')}>
+            {busy === 'pay' && <RefreshCcw size={14} className="animate-spin" />} <Wallet size={14} /> Pay CJ from balance
+          </button>
+        )}
+        {cjOrderId && (
+          <button onClick={refresh} disabled={!!busy} className={cn(buttonClass, 'border border-white/10 text-gray-300 hover:bg-white/5')}>
+            {busy === 'refresh' && <RefreshCcw size={14} className="animate-spin" />} <Truck size={14} /> Check CJ for tracking
+          </button>
+        )}
+      </div>
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+    </div>
+  );
+}
+
 function OrderRow({ order }: { order: any; key?: string }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState(order.status === 'PAID' || order.status === 'CONFIRMED' ? 'PROCESSING' : order.status);
@@ -96,19 +213,6 @@ function OrderRow({ order }: { order: any; key?: string }) {
       setMessage({ tone: 'success', text: notify ? 'Saved. The customer gets an email about it.' : 'Saved.' });
     } catch (e) {
       setMessage({ tone: 'error', text: apiError(e, 'The order could not be updated.') });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const syncCJ = async () => {
-    setBusy(true);
-    setMessage(null);
-    try {
-      const res = await api.post('/orders/sync-tracking', { orderId: order.id, supplierOrderId: order.supplierOrderId });
-      setMessage(res.data.success ? { tone: 'success', text: `Tracking number ${res.data.tracking} added.` } : { tone: 'error', text: 'CJ has no tracking number for this order yet.' });
-    } catch (e) {
-      setMessage({ tone: 'error', text: apiError(e, 'CJ could not be reached.') });
     } finally {
       setBusy(false);
     }
@@ -153,7 +257,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
             <p className="text-gray-300">{paymentText(order)}</p>
             <div className="text-xs text-gray-500 pt-2">Deliver to</div>
             <p className="text-gray-300 leading-relaxed">
-              {[a.name, a.street, a.city, a.postcode, a.country].filter(Boolean).join(', ')}
+              {[a.name, a.street, a.city, a.state, a.postcode, a.country].filter(Boolean).join(', ')}
               {a.phone && <><br />{a.phone}</>}
             </p>
             <div className="text-xs text-gray-500 pt-2">Customer email</div>
@@ -177,11 +281,6 @@ function OrderRow({ order }: { order: any; key?: string }) {
                 <button onClick={save} disabled={busy} className={cn(buttonClass, 'bg-white text-black hover:bg-luxury-gold hover:text-white')}>
                   {busy && <RefreshCcw size={14} className="animate-spin" />} Save
                 </button>
-                {order.supplierOrderId && !order.trackingNumber && (
-                  <button onClick={syncCJ} disabled={busy} className={cn(buttonClass, 'border border-white/10 text-gray-300 hover:bg-white/5')}>
-                    <Truck size={14} /> Get tracking from CJ
-                  </button>
-                )}
               </div>
               {message && <Notice tone={message.tone}>{message.text}</Notice>}
               {canRefund && <RefundPanel order={order} />}
@@ -192,6 +291,7 @@ function OrderRow({ order }: { order: any; key?: string }) {
           ) : (
             <Notice>This checkout was started but never paid, so there is nothing to send.</Notice>
           )}
+          {order.status !== 'PENDING' && <FulfilmentPanel order={order} />}
         </div>
       )}
     </li>

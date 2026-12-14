@@ -333,7 +333,7 @@ export function ProductEditor({ productId, initial, onClose }: { productId: stri
         supplierCostNote: costs.length ? `CJ lists ${costs.length > 1 ? `$${Math.min(...costs)} to $${Math.max(...costs)}` : `$${costs[0]}`} per unit (US dollars).` : f.supplierCostNote,
       }));
     } catch (e) {
-      setError(apiError(e, 'That product could not be loaded from CJ. Check the ID and that CJ is connected under Suppliers.'));
+      setError(apiError(e, 'That product could not be loaded from CJ. Check the ID and that CJ is connected under Dropshipping.'));
     } finally {
       setImporting(false);
     }
