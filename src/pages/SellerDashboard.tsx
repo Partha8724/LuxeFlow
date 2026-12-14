@@ -7,16 +7,16 @@ import { usePageMeta } from '../hooks/usePageMeta';
 import Overview from './admin/Overview';
 import Products from './admin/Products';
 import Orders from './admin/Orders';
-import Suppliers from './admin/Suppliers';
+import Dropshipping from './admin/Dropshipping';
 import Support from './admin/Support';
 import Inbox from './admin/Inbox';
 import Status from './admin/Status';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: BarChart3, intro: 'Sales and stock, from your real orders.' },
-  { id: 'orders', label: 'Orders', icon: ShoppingBag, intro: 'Mark orders as sent and add tracking numbers.' },
+  { id: 'orders', label: 'Orders', icon: ShoppingBag, intro: 'Send orders to CJ, pay for them, follow tracking, refund.' },
   { id: 'products', label: 'Products', icon: Package, intro: 'Add, edit, hide and remove what you sell.' },
-  { id: 'suppliers', label: 'Suppliers', icon: Truck, intro: 'Connect CJ Dropshipping and add its products.' },
+  { id: 'dropshipping', label: 'Dropshipping', icon: Truck, intro: 'Find CJ products, import them priced by your rules, and let paid orders go to CJ by themselves.' },
   { id: 'support', label: 'Messages', icon: MessageSquare, intro: 'Chats, contact form messages and your newsletter list.' },
   { id: 'status', label: 'Store status', icon: Activity, intro: 'What the live store has switched on, checked just now.' },
 ] as const;
@@ -61,7 +61,7 @@ export default function SellerDashboard() {
       {tab === 'overview' && <Overview />}
       {tab === 'orders' && <Orders />}
       {tab === 'products' && <Products />}
-      {tab === 'suppliers' && <Suppliers />}
+      {tab === 'dropshipping' && <Dropshipping />}
       {tab === 'support' && <><Support /><Inbox /></>}
       {tab === 'status' && <Status />}
     </div>

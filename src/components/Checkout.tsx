@@ -13,7 +13,7 @@ import { ShippingAddress } from '../types';
 
 const PAYPAL_CLIENT_ID = (process as any).env.PAYPAL_CLIENT_ID as string | undefined;
 
-const emptyAddress: ShippingAddress = { name: '', street: '', city: '', postcode: '', country: '', phone: '' };
+const emptyAddress: ShippingAddress = { name: '', street: '', city: '', state: '', postcode: '', country: '', phone: '' };
 
 const RAZORPAY_SCRIPT = 'https://checkout.razorpay.com/v1/checkout.js';
 
@@ -74,7 +74,8 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
   const currency = cart[0]?.product.currency ?? 'GBP';
   const rupees = currency === 'INR';
   const mixedCurrency = cart.some((i) => i.product.currency !== currency);
-  const filled = ['name', 'street', 'city', 'postcode', 'country'].every((k) => (address as any)[k]?.trim());
+  const filled = ['name', 'street', 'city', 'postcode', 'country'].every((k) => (address as any)[k]?.trim())
+    && (!isIndia(address.country || '') || !!address.state?.trim());
 
   // Indian deliveries need a 6-digit PIN code and a mobile number for the courier.
   const addressProblem = !filled
@@ -126,6 +127,7 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
           phone: data?.phone || '',
           street: data?.address?.street || '',
           city: data?.address?.city || '',
+          state: data?.address?.state || '',
           postcode: data?.address?.postcode || '',
           country: data?.address?.country || (rupees ? 'India' : ''),
         }));
@@ -144,7 +146,7 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
       name: address.name,
       phone: address.phone || '',
       email: user.email || '',
-      address: { street: address.street, city: address.city, postcode: address.postcode, country: address.country },
+      address: { street: address.street, city: address.city, state: address.state || '', postcode: address.postcode, country: address.country },
     }, { merge: true }).catch(() => {});
   };
 
@@ -256,6 +258,7 @@ export default function Checkout({ onClose }: { onClose: () => void }) {
                 <Field label="Full name" value={address.name} onChange={set('name')} className="col-span-2" autoComplete="name" />
                 <Field label="Street address" value={address.street} onChange={set('street')} className="col-span-2" autoComplete="street-address" />
                 <Field label="City" value={address.city} onChange={set('city')} autoComplete="address-level2" />
+                <Field label={isIndia(address.country || '') ? 'State' : 'State or county'} value={address.state || ''} onChange={set('state')} autoComplete="address-level1" />
                 <Field label={rupees ? 'PIN code' : 'Postcode'} value={address.postcode} onChange={set('postcode')} autoComplete="postal-code" />
                 <Field label="Country" value={address.country} onChange={set('country')} autoComplete="country-name" />
                 <Field label={rupees ? 'Mobile number (for the courier)' : 'Phone (for the courier)'} value={address.phone || ''} onChange={set('phone')} autoComplete="tel" />

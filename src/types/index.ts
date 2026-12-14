@@ -57,6 +57,8 @@ export interface ShippingAddress {
   name: string;
   street: string;
   city: string;
+  /** State or province; couriers need it. */
+  state?: string;
   postcode: string;
   country: string;
   phone?: string;

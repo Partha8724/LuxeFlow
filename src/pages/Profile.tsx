@@ -11,11 +11,12 @@ interface ProfileForm {
   phone: string;
   street: string;
   city: string;
+  state: string;
   postcode: string;
   country: string;
 }
 
-const EMPTY: ProfileForm = { name: '', phone: '', street: '', city: '', postcode: '', country: '' };
+const EMPTY: ProfileForm = { name: '', phone: '', street: '', city: '', state: '', postcode: '', country: '' };
 const input = 'w-full bg-white/[0.03] border border-white/15 px-4 py-3 text-sm outline-none focus:border-luxury-gold transition-colors';
 
 export default function Profile() {
@@ -40,6 +41,7 @@ export default function Profile() {
           phone: d.phone || '',
           street: d.address?.street || '',
           city: d.address?.city || '',
+          state: d.address?.state || '',
           postcode: d.address?.postcode || '',
           country: d.address?.country || '',
         });
@@ -62,7 +64,7 @@ export default function Profile() {
           name: form.name.trim(),
           phone: form.phone.trim(),
           email: user.email || '',
-          address: { street: form.street.trim(), city: form.city.trim(), postcode: form.postcode.trim(), country: form.country.trim() },
+          address: { street: form.street.trim(), city: form.city.trim(), state: form.state.trim(), postcode: form.postcode.trim(), country: form.country.trim() },
           updatedAt: serverTimestamp(),
         },
         { merge: true },
@@ -123,8 +125,9 @@ export default function Profile() {
                 <input className={input} placeholder="Phone (for the courier)" value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />
               </div>
               <input className={input} placeholder="Street address" value={form.street} onChange={(e) => set('street', e.target.value)} autoComplete="street-address" />
-              <div className="grid sm:grid-cols-3 gap-4">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <input className={input} placeholder="Town or city" value={form.city} onChange={(e) => set('city', e.target.value)} autoComplete="address-level2" />
+                <input className={input} placeholder="State or county" value={form.state} onChange={(e) => set('state', e.target.value)} autoComplete="address-level1" />
                 <input className={input} placeholder="Postcode" value={form.postcode} onChange={(e) => set('postcode', e.target.value)} autoComplete="postal-code" />
                 <input className={input} placeholder="Country" value={form.country} onChange={(e) => set('country', e.target.value)} autoComplete="country-name" />
               </div>
